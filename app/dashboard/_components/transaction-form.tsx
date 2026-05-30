@@ -1,0 +1,104 @@
+"use client";
+
+import { useRef, useState, useTransition } from "react";
+import { addTransaction } from "@/app/actions/transactions";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+type Category = { id: string; name: string };
+
+export function TransactionForm({ categories }: { categories: Category[] }) {
+  const formRef = useRef<HTMLFormElement>(null);
+  const [type, setType] = useState("EXPENSE");
+  const [categoryId, setCategoryId] = useState<string>("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  function action(formData: FormData) {
+    formData.set("type", type);
+    if (categoryId) formData.set("categoryId", categoryId);
+    setError(null);
+    startTransition(async () => {
+      const result = await addTransaction(formData);
+      if (result?.error) {
+        setError(typeof result.error === "string" ? result.error : "Invalid input.");
+        return;
+      }
+      formRef.current?.reset();
+      setCategoryId("");
+    });
+  }
+
+  return (
+    <Card>
+      <CardContent className="pt-6">
+        <form ref={formRef} action={action} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2">
+              <Label>Type</Label>
+              <Select value={type} onValueChange={setType}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="EXPENSE">Expense</SelectItem>
+                  <SelectItem value="INCOME">Income</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="amount">Amount</Label>
+              <Input id="amount" name="amount" type="number" step="0.01" min="0" required />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label>Category</Label>
+            <Select value={categoryId} onValueChange={setCategoryId}>
+              <SelectTrigger>
+                <SelectValue placeholder="Select a category" />
+              </SelectTrigger>
+              <SelectContent>
+                {categories.map((c) => (
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="description">Description</Label>
+            <Input id="description" name="description" placeholder="Optional" />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="date">Date</Label>
+            <Input
+              id="date"
+              name="date"
+              type="date"
+              defaultValue={new Date().toISOString().slice(0, 10)}
+              required
+            />
+          </div>
+
+          {error && <p className="text-sm text-destructive">{error}</p>}
+          <Button type="submit" className="w-full" disabled={pending}>
+            {pending ? "Saving..." : "Add transaction"}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
