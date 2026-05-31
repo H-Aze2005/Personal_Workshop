@@ -86,3 +86,50 @@ export function resolvePeriod(params: {
 export function periodWhere(p: ResolvedPeriod) {
   return p.start ? { gte: p.start, lt: p.end } : { lt: p.end };
 }
+
+export type Bucket = { label: string; start: Date; end: Date };
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const pad = (n: number) => String(n).padStart(2, "0");
+const DAY_MS = 86_400_000;
+
+// Split [start, end) into ordered, contiguous buckets for a timeline chart.
+// Granularity adapts to the span so short ranges still show a trend:
+//   <= ~2 months -> daily, <= ~4.5 months -> weekly, else monthly.
+// Labels are locale-independent (no hydration mismatch).
+export function bucketsFor(start: Date, end: Date): Bucket[] {
+  const spanDays = Math.max(1, Math.round((end.getTime() - start.getTime()) / DAY_MS));
+  const buckets: Bucket[] = [];
+
+  if (spanDays <= 62) {
+    // daily
+    let d = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+    while (d < end) {
+      const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+      buckets.push({ label: `${pad(d.getMonth() + 1)}/${pad(d.getDate())}`, start: d, end: next });
+      d = next;
+    }
+  } else if (spanDays <= 140) {
+    // weekly
+    let d = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+    while (d < end) {
+      const next = new Date(d.getTime() + 7 * DAY_MS);
+      buckets.push({ label: `${pad(d.getMonth() + 1)}/${pad(d.getDate())}`, start: d, end: next });
+      d = next;
+    }
+  } else {
+    // monthly
+    const multiYear = start.getFullYear() !== end.getFullYear();
+    let d = new Date(start.getFullYear(), start.getMonth(), 1);
+    while (d < end) {
+      const next = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+      const label = multiYear
+        ? `${MONTHS[d.getMonth()]} '${String(d.getFullYear()).slice(2)}`
+        : MONTHS[d.getMonth()];
+      buckets.push({ label, start: d, end: next });
+      d = next;
+    }
+  }
+
+  return buckets;
+}

@@ -223,6 +223,59 @@ async function main() {
     `Inserted ${result.count} transactions across ${MONTHS_OF_HISTORY} months ` +
       `(${eurCount} in EUR, rest SEK).`
   );
+
+  // ---- budgets (a few categories) ----
+  await prisma.budget.deleteMany({ where: { userId } });
+  const budgetSeed: { name: string; amount: number }[] = [
+    { name: "Groceries", amount: 3500 },
+    { name: "Food", amount: 1500 },
+    { name: "Hobbies", amount: 1200 },
+    { name: "Transport", amount: 1000 },
+  ];
+  for (const b of budgetSeed) {
+    const categoryId = catId(b.name);
+    if (categoryId) {
+      await prisma.budget.create({
+        data: { userId, categoryId, amount: b.amount, currency: "SEK" },
+      });
+    }
+  }
+  console.log(`Seeded ${budgetSeed.length} budgets.`);
+
+  // ---- investment holdings (DeGiro-style ETF lots, Yahoo symbols) ----
+  await prisma.holding.deleteMany({ where: { userId } });
+  const holdingSeed = [
+    { symbol: "IWDA.AS", name: "iShares Core MSCI World", quantity: 18, buyPrice: 88.5, buyCurrency: "EUR", monthsAgo: 10 },
+    { symbol: "VWCE.DE", name: "Vanguard FTSE All-World", quantity: 12, buyPrice: 105.2, buyCurrency: "EUR", monthsAgo: 7 },
+    { symbol: "EUNL.DE", name: "iShares Core MSCI World", quantity: 6, buyPrice: 92.0, buyCurrency: "EUR", monthsAgo: 3 },
+  ];
+  for (const h of holdingSeed) {
+    const d = new Date(now.getFullYear(), now.getMonth() - h.monthsAgo, 15);
+    await prisma.holding.create({
+      data: {
+        userId,
+        symbol: h.symbol,
+        name: h.name,
+        quantity: h.quantity,
+        buyPrice: h.buyPrice,
+        buyCurrency: h.buyCurrency,
+        buyDate: d,
+      },
+    });
+  }
+  console.log(`Seeded ${holdingSeed.length} holdings.`);
+
+  // ---- savings goals ----
+  await prisma.goal.deleteMany({ where: { userId } });
+  const goalSeed = [
+    { name: "Emergency fund", targetAmount: 60000, allocatedAmount: 38000, currency: "SEK" },
+    { name: "Trip home", targetAmount: 1500, allocatedAmount: 600, currency: "EUR" },
+    { name: "New laptop", targetAmount: 18000, allocatedAmount: 5000, currency: "SEK" },
+  ];
+  for (const g of goalSeed) {
+    await prisma.goal.create({ data: { userId, ...g } });
+  }
+  console.log(`Seeded ${goalSeed.length} goals.`);
 }
 
 main()

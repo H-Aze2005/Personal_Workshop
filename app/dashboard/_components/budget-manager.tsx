@@ -1,0 +1,158 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { Trash2 } from "lucide-react";
+import { upsertBudget, deleteBudget } from "@/app/actions/budgets";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { formatCurrency } from "@/lib/utils";
+import { CURRENCIES, convert, isCurrency, DEFAULT_CURRENCY, type Currency } from "@/lib/currency";
+
+type Category = { id: string; name: string };
+type Budget = { categoryId: string; amount: number; currency: string };
+
+export function BudgetManager({
+  categories,
+  budgets,
+  spentSek,
+  displayCurrency,
+}: {
+  categories: Category[];
+  budgets: Budget[];
+  spentSek: Record<string, number>; // current-month EXPENSE per category, in SEK
+  displayCurrency: Currency;
+}) {
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  // Draft amount/currency inputs keyed by categoryId.
+  const [draft, setDraft] = useState<Record<string, { amount: string; currency: string }>>({});
+
+  const budgetByCat = new Map(budgets.map((b) => [b.categoryId, b]));
+
+  function getDraft(id: string) {
+    return draft[id] ?? { amount: "", currency: DEFAULT_CURRENCY as string };
+  }
+  function setDraftFor(id: string, patch: Partial<{ amount: string; currency: string }>) {
+    setDraft((d) => ({ ...d, [id]: { ...getDraft(id), ...patch } }));
+  }
+
+  function save(categoryId: string) {
+    const d = getDraft(categoryId);
+    if (!d.amount) return;
+    setError(null);
+    const formData = new FormData();
+    formData.set("categoryId", categoryId);
+    formData.set("amount", d.amount);
+    formData.set("currency", d.currency);
+    startTransition(async () => {
+      const res = await upsertBudget(formData);
+      if (res?.error) setError(res.error);
+      else setDraftFor(categoryId, { amount: "" });
+    });
+  }
+
+  function remove(categoryId: string) {
+    setError(null);
+    startTransition(async () => {
+      const res = await deleteBudget(categoryId);
+      if (res?.error) setError(res.error);
+    });
+  }
+
+  return (
+    <div className="space-y-3">
+      {error && <p className="text-sm text-destructive">{error}</p>}
+      <Card>
+        <CardContent className="divide-y p-0">
+          {categories.map((c) => {
+            const budget = budgetByCat.get(c.id);
+            const sek = spentSek[c.id] ?? 0;
+
+            if (budget) {
+              const budgetCur = (isCurrency(budget.currency) ? budget.currency : DEFAULT_CURRENCY) as Currency;
+              // Show both spent and limit in the display currency so the toggle applies.
+              const spent = convert(sek, "SEK", displayCurrency);
+              const limit = convert(budget.amount, budgetCur, displayCurrency);
+              const pct = limit > 0 ? Math.min(100, (spent / limit) * 100) : 0;
+              const over = spent > limit;
+              return (
+                <div key={c.id} className="space-y-2 p-4">
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium">{c.name}</span>
+                    <div className="flex items-center gap-3">
+                      <span className={`text-sm ${over ? "text-red-600" : "text-muted-foreground"}`}>
+                        {formatCurrency(spent, displayCurrency)} / {formatCurrency(limit, displayCurrency)}
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        disabled={pending}
+                        onClick={() => remove(c.id)}
+                        aria-label={`Remove budget for ${c.name}`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                    <div
+                      className={`h-full rounded-full ${over ? "bg-red-600" : "bg-primary"}`}
+                      style={{ width: `${over ? 100 : pct}%` }}
+                    />
+                  </div>
+                  {over && (
+                    <p className="text-xs text-red-600">
+                      Over by {formatCurrency(spent - limit, displayCurrency)}
+                    </p>
+                  )}
+                </div>
+              );
+            }
+
+            // No budget yet — inline set form.
+            const d = getDraft(c.id);
+            return (
+              <div key={c.id} className="flex items-center justify-between gap-2 p-4">
+                <span className="font-medium">{c.name}</span>
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="Set budget"
+                    value={d.amount}
+                    onChange={(e) => setDraftFor(c.id, { amount: e.target.value })}
+                    className="w-32"
+                  />
+                  <Select value={d.currency} onValueChange={(v) => setDraftFor(c.id, { currency: v })}>
+                    <SelectTrigger className="w-[90px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {CURRENCIES.map((cu) => (
+                        <SelectItem key={cu} value={cu}>
+                          {cu}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button disabled={pending || !d.amount} onClick={() => save(c.id)}>
+                    Set
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/select";
 import { formatCurrency } from "@/lib/utils";
 import { CURRENCIES, convert, isCurrency, DEFAULT_CURRENCY, type Currency } from "@/lib/currency";
+import { EditTransactionDialog } from "./edit-transaction-dialog";
 
 type Item = {
   id: string;
@@ -23,6 +24,7 @@ type Item = {
   type: "INCOME" | "EXPENSE";
   description: string | null;
   date: string;
+  categoryId: string | null;
   categoryName: string | null;
 };
 
@@ -181,6 +183,7 @@ export function TransactionList({
                       </span>
                     )}
                   </span>
+                  <EditTransactionDialog transaction={t} categories={categories} />
                   <Button
                     variant="ghost"
                     size="icon"
