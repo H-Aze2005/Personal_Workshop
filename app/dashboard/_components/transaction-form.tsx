@@ -13,18 +13,21 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { CURRENCIES, DEFAULT_CURRENCY } from "@/lib/currency";
 
 type Category = { id: string; name: string };
 
 export function TransactionForm({ categories }: { categories: Category[] }) {
   const formRef = useRef<HTMLFormElement>(null);
   const [type, setType] = useState("EXPENSE");
+  const [currency, setCurrency] = useState<string>(DEFAULT_CURRENCY);
   const [categoryId, setCategoryId] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   function action(formData: FormData) {
     formData.set("type", type);
+    formData.set("currency", currency);
     if (categoryId) formData.set("categoryId", categoryId);
     setError(null);
     startTransition(async () => {
@@ -35,6 +38,7 @@ export function TransactionForm({ categories }: { categories: Category[] }) {
       }
       formRef.current?.reset();
       setCategoryId("");
+      setCurrency(DEFAULT_CURRENCY);
     });
   }
 
@@ -42,7 +46,7 @@ export function TransactionForm({ categories }: { categories: Category[] }) {
     <Card>
       <CardContent className="pt-6">
         <form ref={formRef} action={action} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <div className="space-y-2">
               <Label>Type</Label>
               <Select value={type} onValueChange={setType}>
@@ -58,6 +62,21 @@ export function TransactionForm({ categories }: { categories: Category[] }) {
             <div className="space-y-2">
               <Label htmlFor="amount">Amount</Label>
               <Input id="amount" name="amount" type="number" step="0.01" min="0" required />
+            </div>
+            <div className="space-y-2">
+              <Label>Currency</Label>
+              <Select value={currency} onValueChange={setCurrency}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {CURRENCIES.map((c) => (
+                    <SelectItem key={c} value={c}>
+                      {c}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
 

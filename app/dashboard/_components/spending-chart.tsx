@@ -2,10 +2,17 @@
 
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from "recharts";
 import { Card, CardContent } from "@/components/ui/card";
+import { formatCurrency } from "@/lib/utils";
 
 const COLORS = ["#6366f1", "#22c55e", "#f97316", "#ec4899", "#eab308", "#06b6d4", "#a855f7"];
 
-export function SpendingChart({ data }: { data: { name: string; value: number }[] }) {
+export function SpendingChart({
+  data,
+  displayCurrency,
+}: {
+  data: { name: string; value: number }[];
+  displayCurrency: string;
+}) {
   if (data.length === 0) {
     return (
       <Card>
@@ -26,7 +33,7 @@ export function SpendingChart({ data }: { data: { name: string; value: number }[
                 <Cell key={i} fill={COLORS[i % COLORS.length]} />
               ))}
             </Pie>
-            <Tooltip formatter={(v: number) => `${v.toFixed(2)} SEK`} />
+            <Tooltip formatter={(v: number) => formatCurrency(v, displayCurrency)} />
             <Legend />
           </PieChart>
         </ResponsiveContainer>

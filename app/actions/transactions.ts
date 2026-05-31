@@ -5,10 +5,12 @@ import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { CURRENCIES } from "@/lib/currency";
 
 const transactionSchema = z.object({
   amount: z.coerce.number().positive("Amount must be greater than zero"),
   type: z.enum(["INCOME", "EXPENSE"]),
+  currency: z.enum(CURRENCIES).default("SEK"),
   description: z.string().max(200).optional(),
   date: z.coerce.date(),
   categoryId: z.string().optional(),
@@ -40,6 +42,7 @@ export async function addTransaction(formData: FormData) {
   const parsed = transactionSchema.safeParse({
     amount: formData.get("amount"),
     type: formData.get("type"),
+    currency: formData.get("currency") || undefined,
     description: formData.get("description") || undefined,
     date: formData.get("date"),
     categoryId: formData.get("categoryId") || undefined,
@@ -63,6 +66,7 @@ export async function addTransaction(formData: FormData) {
     data: {
       amount: data.amount,
       type: data.type,
+      currency: data.currency,
       description: data.description,
       date: data.date,
       categoryId: data.categoryId,
@@ -85,6 +89,7 @@ export async function updateTransaction(id: string, formData: FormData) {
   const parsed = transactionSchema.safeParse({
     amount: formData.get("amount"),
     type: formData.get("type"),
+    currency: formData.get("currency") || undefined,
     description: formData.get("description") || undefined,
     date: formData.get("date"),
     categoryId: formData.get("categoryId") || undefined,
@@ -110,6 +115,7 @@ export async function updateTransaction(id: string, formData: FormData) {
     data: {
       amount: data.amount,
       type: data.type,
+      currency: data.currency,
       description: data.description,
       date: data.date,
       categoryId: data.categoryId,

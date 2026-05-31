@@ -1,7 +1,15 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatCurrency } from "@/lib/utils";
 
-export function SummaryCards({ income, expenses }: { income: number; expenses: number }) {
+export function SummaryCards({
+  income,
+  expenses,
+  displayCurrency,
+}: {
+  income: number;
+  expenses: number;
+  displayCurrency: string;
+}) {
   const net = income - expenses;
   return (
     <div className="grid gap-4 sm:grid-cols-3">
@@ -10,7 +18,7 @@ export function SummaryCards({ income, expenses }: { income: number; expenses: n
           <CardTitle className="text-sm text-muted-foreground">Income (month)</CardTitle>
         </CardHeader>
         <CardContent className="text-2xl font-semibold text-green-600">
-          {formatCurrency(income)}
+          {formatCurrency(income, displayCurrency)}
         </CardContent>
       </Card>
       <Card>
@@ -18,7 +26,7 @@ export function SummaryCards({ income, expenses }: { income: number; expenses: n
           <CardTitle className="text-sm text-muted-foreground">Expenses (month)</CardTitle>
         </CardHeader>
         <CardContent className="text-2xl font-semibold text-red-600">
-          {formatCurrency(expenses)}
+          {formatCurrency(expenses, displayCurrency)}
         </CardContent>
       </Card>
       <Card>
@@ -28,7 +36,7 @@ export function SummaryCards({ income, expenses }: { income: number; expenses: n
         <CardContent
           className={`text-2xl font-semibold ${net >= 0 ? "text-green-600" : "text-red-600"}`}
         >
-          {formatCurrency(net)}
+          {formatCurrency(net, displayCurrency)}
         </CardContent>
       </Card>
     </div>
