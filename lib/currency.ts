@@ -4,7 +4,7 @@ export const DEFAULT_CURRENCY: Currency = "SEK";
 
 // Value of 1 unit in the SEK base. Hardcoded rate — fine for a personal app.
 // 1 EUR ≈ 11.3 SEK. Adjust here if the rate drifts.
-const RATES: Record<Currency, number> = { SEK: 1, EUR: 11.3 };
+const RATES: Record<Currency, number> = { SEK: 1, EUR: 10.8 };
 
 export function convert(amount: number, from: Currency, to: Currency) {
   return (amount * RATES[from]) / RATES[to]; // base = SEK
