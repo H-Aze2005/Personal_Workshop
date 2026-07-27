@@ -24,6 +24,10 @@ import { CURRENCIES } from "@/lib/currency";
 
 type Category = { id: string; name: string };
 
+// Radix Select reserves "" for "no selection", so an explicit "clear this" choice
+// needs its own sentinel value.
+const NO_CATEGORY = "__none__";
+
 type Tx = {
   id: string;
   amount: number;
@@ -45,14 +49,15 @@ export function EditTransactionDialog({
   const formRef = useRef<HTMLFormElement>(null);
   const [type, setType] = useState(transaction.type);
   const [currency, setCurrency] = useState(transaction.currency);
-  const [categoryId, setCategoryId] = useState(transaction.categoryId ?? "");
+  const [categoryId, setCategoryId] = useState(transaction.categoryId ?? NO_CATEGORY);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   function action(formData: FormData) {
     formData.set("type", type);
     formData.set("currency", currency);
-    if (categoryId) formData.set("categoryId", categoryId);
+    // An empty value tells the action to clear the category rather than leave it.
+    formData.set("categoryId", categoryId === NO_CATEGORY ? "" : categoryId);
     setError(null);
     startTransition(async () => {
       const result = await updateTransaction(transaction.id, formData);
@@ -125,6 +130,7 @@ export function EditTransactionDialog({
                 <SelectValue placeholder="Select a category" />
               </SelectTrigger>
               <SelectContent>
+                <SelectItem value={NO_CATEGORY}>No category</SelectItem>
                 {categories.map((c) => (
                   <SelectItem key={c.id} value={c.id}>
                     {c.name}

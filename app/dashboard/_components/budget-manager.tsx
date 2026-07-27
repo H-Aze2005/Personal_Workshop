@@ -14,20 +14,26 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { formatCurrency } from "@/lib/utils";
-import { CURRENCIES, convert, isCurrency, DEFAULT_CURRENCY, type Currency } from "@/lib/currency";
+import { CURRENCIES, DEFAULT_CURRENCY, type Currency } from "@/lib/currency";
 
 type Category = { id: string; name: string };
-type Budget = { categoryId: string; amount: number; currency: string };
+type Budget = {
+  categoryId: string;
+  amount: number; // native currency, as set
+  currency: string;
+  limitDisplay: number; // converted server-side; see lib/fx.ts
+};
 
 export function BudgetManager({
   categories,
   budgets,
-  spentSek,
+  spentDisplay,
   displayCurrency,
 }: {
   categories: Category[];
   budgets: Budget[];
-  spentSek: Record<string, number>; // current-month EXPENSE per category, in SEK
+  // Current-month EXPENSE per category, already in the display currency.
+  spentDisplay: Record<string, number>;
   displayCurrency: Currency;
 }) {
   const [pending, startTransition] = useTransition();
@@ -74,13 +80,11 @@ export function BudgetManager({
         <CardContent className="divide-y p-0">
           {categories.map((c) => {
             const budget = budgetByCat.get(c.id);
-            const sek = spentSek[c.id] ?? 0;
 
             if (budget) {
-              const budgetCur = (isCurrency(budget.currency) ? budget.currency : DEFAULT_CURRENCY) as Currency;
-              // Show both spent and limit in the display currency so the toggle applies.
-              const spent = convert(sek, "SEK", displayCurrency);
-              const limit = convert(budget.amount, budgetCur, displayCurrency);
+              // Both already in the display currency, so the toggle applies.
+              const spent = spentDisplay[c.id] ?? 0;
+              const limit = budget.limitDisplay;
               const pct = limit > 0 ? Math.min(100, (spent / limit) * 100) : 0;
               const over = spent > limit;
               return (

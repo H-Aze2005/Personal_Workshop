@@ -8,6 +8,24 @@ const HEADERS = { "User-Agent": "Mozilla/5.0 (compatible; finance-tracker/1.0)" 
 
 export type Quote = { symbol: string; price: number; currency: string; name?: string };
 
+// Some exchanges quote in a minor unit: London in pence (GBp), Johannesburg in
+// cents (ZAc), Tel Aviv in agorot (ILA). FX providers only know the major code,
+// so an unnormalised GBp price would sail through the converter untouched and
+// read 100x too high. Normalise to the major unit at the source.
+// Keyed by the exact code Yahoo sends. "GBp" (pence) and "GBP" (pounds) differ
+// only by case, so these must be matched case-sensitively.
+const MINOR_UNITS: Record<string, { major: string; per: number }> = {
+  GBp: { major: "GBP", per: 100 },
+  ZAc: { major: "ZAR", per: 100 },
+  ILA: { major: "ILS", per: 100 },
+};
+
+function normaliseQuote(price: number, currency: string) {
+  const minor = MINOR_UNITS[currency];
+  if (!minor) return { price, currency };
+  return { price: price / minor.per, currency: minor.major };
+}
+
 // Latest price for one symbol (e.g. "IWDA.AS"). Cached ~15 min. Null on any failure
 // so callers can fall back to cost basis instead of crashing the page.
 export async function getQuote(symbol: string): Promise<Quote | null> {
@@ -19,12 +37,13 @@ export async function getQuote(symbol: string): Promise<Quote | null> {
     if (!res.ok) return null;
     const json = await res.json();
     const meta = json?.chart?.result?.[0]?.meta;
-    const price = meta?.regularMarketPrice;
-    if (typeof price !== "number") return null;
+    const rawPrice = meta?.regularMarketPrice;
+    if (typeof rawPrice !== "number") return null;
+    const { price, currency } = normaliseQuote(rawPrice, meta.currency ?? "USD");
     return {
       symbol: meta.symbol ?? symbol,
       price,
-      currency: meta.currency ?? "USD",
+      currency,
       name: meta.shortName ?? meta.longName ?? undefined,
     };
   } catch {

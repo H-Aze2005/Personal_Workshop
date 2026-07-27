@@ -8,8 +8,9 @@ Built to manage money tactically around a move to Stockholm for a Master's degre
 ## What this is
 
 A single-user-focused personal finance tracker: log income and expenses, tag them
-with categories, and see a monthly dashboard (income / expenses / net + spending by
-category). Auth keeps each user's financial data fully private.
+with categories, set per-category budgets, track investments and savings goals, and
+analyse any time window on a tabbed dashboard. Amounts can be recorded in SEK or EUR
+and displayed in either. Auth keeps each user's financial data fully private.
 
 ## Tech stack
 
@@ -19,6 +20,8 @@ category). Auth keeps each user's financial data fully private.
 - **ORM:** Prisma
 - **Database:** PostgreSQL — local via Docker, Neon/Supabase in production
 - **Charts:** Recharts
+- **Market data:** Yahoo Finance public endpoints (no key, unofficial)
+- **FX:** Frankfurter (ECB reference rates, no key)
 - **Deploy target:** Vercel (not deployed yet)
 
 ## Commands
@@ -28,6 +31,7 @@ docker compose up -d            # start local Postgres (required before db comma
 npm run dev                     # dev server on http://localhost:3000
 npx prisma migrate dev          # create/apply a migration after schema changes
 npm run db:seed                 # seed the 6 default categories
+npm run db:seed:demo            # 12 months of demo history for an existing user
 npm run db:studio               # open Prisma Studio to inspect data
 npm run build                   # prod build (runs prisma generate + migrate deploy)
 ```
@@ -58,20 +62,42 @@ app/
   api/auth/[...all]/route.ts   Better Auth catch-all handler (toNextJsHandler)
   actions/
     transactions.ts            add / update / delete transaction Server Actions
-    categories.ts              createCategory Server Action
+    categories.ts              create / update / delete category
+    budgets.ts                 upsert / delete per-category monthly budget
+    holdings.ts                add / update / delete holding + symbol search
+    goals.ts                   create / update / delete savings goal
   login/, signup/              auth pages (Better Auth React client)
   dashboard/
-    page.tsx                   protected; loads data server-side, renders dashboard
-    _components/               form, list, summary cards, chart, sign-out
+    page.tsx                   protected; loads + converts all data server-side
+    _components/
+      transaction-form.tsx     add transaction
+      transaction-list.tsx     filter / sort / edit / delete list
+      edit-transaction-dialog.tsx
+      manage-categories-dialog.tsx
+      summary-cards.tsx        income / expenses / net
+      spending-chart.tsx       spending-by-category pie
+      trend-chart.tsx          income / expenses / net over time
+      budget-manager.tsx       budget bars + inline set form
+      investments-panel.tsx    holdings, portfolio value, P&L
+      add-holding-dialog.tsx   symbol autocomplete
+      goals-panel.tsx          savings pot + goal allocation
+      period-selector.tsx      presets + custom range (URL state)
+      currency-toggle.tsx      SEK/EUR display (cookie state)
+      sign-out-button.tsx
 lib/
   auth.ts                      Better Auth server instance
   auth-client.ts               Better Auth React client (signIn/signUp/signOut/useSession)
   prisma.ts                    Prisma client singleton
+  fx.ts                        THE FX authority — live ECB rates, converters
+  currency.ts                  supported currencies + offline fallback rates
+  market.ts                    Yahoo quotes + symbol search
+  period.ts                    period presets, resolution, chart bucketing
   utils.ts                     cn() + formatCurrency()
 middleware.ts                  optimistic route protection for /dashboard
 prisma/
-  schema.prisma                auth models + app models (Transaction, Category)
+  schema.prisma                auth models + app models
   seed.ts                      seeds default categories
+  seed-demo.ts                 generates 12 months of demo transactions
 ```
 
 ## Data model (summary)
@@ -83,8 +109,20 @@ prisma/
   A null `userId` + `isDefault: true` = a shared default category. Otherwise it's
   owned by a user. Unique on `[userId, name]`.
 - **Transaction** — `amount` (Decimal 12,2), `currency` (default "SEK"), `type`
-  (INCOME | EXPENSE enum), `description?`, `date`, `userId`, `categoryId?`.
-  Category deletion uses `onDelete: SetNull` so transactions are preserved.
+  (INCOME | EXPENSE enum), `description?`, `date`, `fxRateToSek?`, `userId`,
+  `categoryId?`. Category deletion uses `onDelete: SetNull` so transactions are
+  preserved. `fxRateToSek` is the SEK-per-unit rate frozen at write time (see
+  convention 8); null on legacy rows, which fall back to the live rate.
+- **Budget** — `amount` (Decimal 12,2), `currency`, `userId`, `categoryId`.
+  Unique on `[userId, categoryId]`. Always evaluated against the *current calendar
+  month*, independent of the dashboard's selected period.
+- **Holding** — one purchased lot: `symbol` (Yahoo format, e.g. "IWDA.AS"), `name?`,
+  `quantity` (Decimal 18,6), `buyPrice`, `buyCurrency`, `buyDate`, `userId`. Multiple
+  rows per symbol are allowed and aggregated in the UI. Live price is fetched at
+  render time, never stored.
+- **Goal** — `name`, `targetAmount?`, `allocatedAmount`, `currency`, `color?`,
+  `userId`. The savings "pot" is derived from the cash ledger (all-time net); a goal
+  only records how much is earmarked.
 
 ## Critical conventions — DO NOT regress these
 
@@ -114,6 +152,32 @@ These are deliberate security/correctness decisions. Preserve them in any new co
 
 7. **`revalidatePath("/dashboard")`** after any mutation so the UI reflects changes.
 
+8. **`lib/fx.ts` is the ONLY source of exchange rates.** It fetches live ECB rates
+   (Frankfurter, cached daily). The static table in `lib/currency.ts` is an *offline
+   fallback only* — never read it directly for conversion. The app previously had two
+   rate systems that disagreed (cash used a hardcoded 10.8 EUR/SEK, investments used
+   live rates), so the same €100 was worth different amounts on different tabs. Do not
+   reintroduce a second rate path.
+
+9. **All currency conversion happens SERVER-SIDE, in `app/dashboard/page.tsx`.**
+   Client components receive pre-converted values (`amountDisplay`, `limitDisplay`,
+   `allocatedDisplay`, `targetDisplay`) and must never call a converter themselves —
+   they can't await a rate fetch, which is precisely what forced the hardcoded table.
+
+10. **Transactions freeze their FX rate at write time** into `fxRateToSek`, so a past
+    month keeps the value it had. Transactions convert at their stored rate; budgets
+    and goals are forward-looking targets and convert at today's rate.
+
+11. **Dashboard aggregates come from `groupBy`, never from a capped `findMany`.**
+    Summary cards, the pie and the trend are all evaluated by Postgres over the whole
+    window, grouped by `fxRateToSek` so historical rates survive aggregation. The
+    transaction *list* is capped for payload size and tells the user when that bites.
+    Deriving totals from the capped list silently corrupted them before.
+
+12. **Market quotes are normalised to major currency units** in `lib/market.ts`.
+    Yahoo reports London stocks in `GBp` (pence); FX providers only know `GBP`, so an
+    unnormalised quote passes through unconverted and reads 100× high.
+
 ## Gotchas already hit
 
 - Decimal -> number conversion must happen server-side; passing a Prisma Decimal
@@ -121,24 +185,35 @@ These are deliberate security/correctness decisions. Preserve them in any new co
 - On first `docker compose up -d`, Postgres may not be ready for a second or two
   before `prisma migrate` connects.
 - If port 5432 is taken, remap to `5433:5432` in compose and update the URL ports.
+- `tailwind.config.ts` must use ESM `import`, not `require()` — Node 20+ loads the
+  `.ts` config as ESM and `next dev` crashes on first CSS compile otherwise. The
+  production build does not surface this.
+- Radix `Select` rejects `value=""`, so an explicit "clear this" option needs a
+  sentinel value (see `NO_CATEGORY` in `edit-transaction-dialog.tsx`).
+- Radix `Tabs` does not mount inactive panels, but the server still computes every
+  tab's data on each request.
 
 ## Status
 
-MVP is built and runs locally: auth (signup/login/logout), add + delete
-transactions, default + custom categories, monthly dashboard with summary cards and
-a spending-by-category pie chart.
+Built and running locally: auth (signup/login/logout); full transaction CRUD with
+filtering, sorting and search; default + custom categories with a management dialog;
+per-category monthly budgets; investments with live quotes and P&L; savings goals;
+a period selector with adaptive trend bucketing; and a SEK/EUR display toggle.
+
+See `PROJECT_AUDIT.md` for a full audit, open findings and a prioritised roadmap.
 
 ## Next up (not yet built)
 
-- **Edit transaction UI** — the `updateTransaction` action exists but there's no
-  edit form wired to it yet.
-- **Custom category creation UI** — `createCategory` action exists; needs a form.
-- **Budgets** — monthly limit per category with a "remaining budget" indicator.
-- **Multi-currency** — `currency` is stored per transaction but the dashboard
-  assumes one currency. Decide on per-currency totals vs. an FX rate per
-  transaction before summing across currencies (relevant for the SEK + home-currency
-  transition). Do NOT sum mixed currencies into one total.
-- **Deploy to Vercel** — add env vars, set `BETTER_AUTH_URL` to the prod domain.
+- **Error boundaries** — no `app/error.tsx` or `global-error.tsx` exists; an
+  unhandled DB error is an unstyled crash.
+- **Tests** — there are none. The pure functions in `lib/` (`bucketsFor`,
+  `resolvePeriod`, `sekPerUnit`, `normaliseQuote`) are the highest-value targets.
+- **Holding edit UI** — `updateHolding` exists but nothing calls it.
+- **List pagination** — the list is capped at 1000 rows and says so; filters are
+  client-side, so paginating means moving filters server-side too.
+- **Net worth** — combine the cash pot with portfolio value into one figure.
+- **Deploy to Vercel** — add env vars, set `BETTER_AUTH_URL` to the prod domain, and
+  close public signup first (anyone who can reach the URL can create an account).
 
 ## Style notes
 

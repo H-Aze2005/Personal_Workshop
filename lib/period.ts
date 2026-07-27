@@ -93,15 +93,24 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const pad = (n: number) => String(n).padStart(2, "0");
 const DAY_MS = 86_400_000;
 
-// Split [start, end) into ordered, contiguous buckets for a timeline chart.
+export type Granularity = "day" | "week" | "month";
+
 // Granularity adapts to the span so short ranges still show a trend:
 //   <= ~2 months -> daily, <= ~4.5 months -> weekly, else monthly.
+export function granularityFor(start: Date, end: Date): Granularity {
+  const spanDays = Math.max(1, Math.round((end.getTime() - start.getTime()) / DAY_MS));
+  if (spanDays <= 62) return "day";
+  if (spanDays <= 140) return "week";
+  return "month";
+}
+
+// Split [start, end) into ordered, contiguous buckets for a timeline chart.
 // Labels are locale-independent (no hydration mismatch).
 export function bucketsFor(start: Date, end: Date): Bucket[] {
-  const spanDays = Math.max(1, Math.round((end.getTime() - start.getTime()) / DAY_MS));
+  const granularity = granularityFor(start, end);
   const buckets: Bucket[] = [];
 
-  if (spanDays <= 62) {
+  if (granularity === "day") {
     // daily
     let d = new Date(start.getFullYear(), start.getMonth(), start.getDate());
     while (d < end) {
@@ -109,8 +118,7 @@ export function bucketsFor(start: Date, end: Date): Bucket[] {
       buckets.push({ label: `${pad(d.getMonth() + 1)}/${pad(d.getDate())}`, start: d, end: next });
       d = next;
     }
-  } else if (spanDays <= 140) {
-    // weekly
+  } else if (granularity === "week") {
     let d = new Date(start.getFullYear(), start.getMonth(), start.getDate());
     while (d < end) {
       const next = new Date(d.getTime() + 7 * DAY_MS);

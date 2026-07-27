@@ -2,10 +2,10 @@ import { redirect } from "next/navigation";
 import { headers, cookies } from "next/headers";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { convert, isCurrency, DEFAULT_CURRENCY, type Currency } from "@/lib/currency";
+import { isCurrency, DEFAULT_CURRENCY, type Currency } from "@/lib/currency";
 import { resolvePeriod, periodWhere, bucketsFor } from "@/lib/period";
 import { getQuotes } from "@/lib/market";
-import { getFxConverter } from "@/lib/fx";
+import { getRates, makeConverter } from "@/lib/fx";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { SummaryCards } from "./_components/summary-cards";
 import { SpendingChart } from "./_components/spending-chart";
@@ -42,72 +42,125 @@ export default async function DashboardPage({
   const monthStart = new Date(nowMonth.getFullYear(), nowMonth.getMonth(), 1);
   const monthEnd = new Date(nowMonth.getFullYear(), nowMonth.getMonth() + 1, 1);
 
-  const [transactions, categories, budgets, monthSpend, goals, allNet] = await Promise.all([
-    // One fetch of the window feeds the aggregates, the chart, and the list.
-    // 1000 is a safety cap; ample for a personal account.
+  // The list is capped for payload size; every *aggregate* below is computed by a
+  // groupBy over the whole window instead of being derived from these rows, so a
+  // long history can no longer silently skew the totals. LIST_CAP only affects
+  // what the table shows, and the UI says so when it bites.
+  const LIST_CAP = 1000;
+
+  // Grouping on fxRateToSek keeps each row's frozen rate intact while still
+  // aggregating in the database. Distinct (currency, rate) pairs are bounded by
+  // the number of days you've recorded money, so these stay small.
+  const periodDate = periodWhere(period);
+
+  const [
+    listRows,
+    listTotal,
+    categories,
+    budgets,
+    monthSpend,
+    goals,
+    allNet,
+    periodTotals,
+    categoryTotals,
+    dailyTotals,
+    earliestTx,
+    rates,
+  ] = await Promise.all([
     prisma.transaction.findMany({
-      where: { userId, date: periodWhere(period) },
+      where: { userId, date: periodDate },
       include: { category: true },
       orderBy: { date: "desc" },
-      take: 1000,
+      take: LIST_CAP,
     }),
+    prisma.transaction.count({ where: { userId, date: periodDate } }),
     prisma.category.findMany({
       where: { OR: [{ userId }, { isDefault: true }] },
       orderBy: { name: "asc" },
     }),
     prisma.budget.findMany({ where: { userId } }),
     prisma.transaction.groupBy({
-      by: ["categoryId", "currency"],
+      by: ["categoryId", "currency", "fxRateToSek"],
       where: { userId, type: "EXPENSE", date: { gte: monthStart, lt: monthEnd } },
       _sum: { amount: true },
     }),
     prisma.goal.findMany({ where: { userId }, orderBy: { createdAt: "asc" } }),
-    // All-time net (income − expenses) → the savings pot, grouped for currency conversion.
+    // All-time net (income − expenses) → the savings pot.
     prisma.transaction.groupBy({
-      by: ["type", "currency"],
+      by: ["type", "currency", "fxRateToSek"],
       where: { userId },
       _sum: { amount: true },
     }),
+    // Summary cards.
+    prisma.transaction.groupBy({
+      by: ["type", "currency", "fxRateToSek"],
+      where: { userId, date: periodDate },
+      _sum: { amount: true },
+    }),
+    // Spending-by-category pie.
+    prisma.transaction.groupBy({
+      by: ["categoryId", "currency", "fxRateToSek"],
+      where: { userId, type: "EXPENSE", date: periodDate },
+      _sum: { amount: true },
+    }),
+    // Trend. Dates come from a date-only input so they collapse to one row per
+    // day per currency/rate — bounded by the length of the window, not the
+    // number of transactions.
+    prisma.transaction.groupBy({
+      by: ["date", "type", "currency", "fxRateToSek"],
+      where: { userId, date: periodDate },
+      _sum: { amount: true },
+    }),
+    // Anchors the first trend bucket on "All time", where there's no lower bound.
+    prisma.transaction.findFirst({
+      where: { userId },
+      orderBy: { date: "asc" },
+      select: { date: true },
+    }),
+    getRates(),
   ]);
 
   // Decimal -> number happens here on the server before crossing to the client.
-  // Every amount is converted into the chosen display currency before summing so
-  // mixed-currency rows are never added together raw (see CLAUDE.md).
-  const toDisplay = (amount: unknown, currency: string) =>
-    convert(Number(amount), isCurrency(currency) ? currency : DEFAULT_CURRENCY, displayCurrency);
+  // Every amount is converted into the display currency before summing, so mixed
+  // currencies are never added together raw (see CLAUDE.md). A row's frozen
+  // fxRateToSek wins over today's rate where present.
+  const convert = makeConverter(rates, displayCurrency);
+  const toDisplay = (amount: unknown, currency: string, rate?: unknown) =>
+    convert(
+      Number(amount ?? 0),
+      isCurrency(currency) ? currency : DEFAULT_CURRENCY,
+      rate === null || rate === undefined ? null : Number(rate)
+    );
 
-  const income = transactions
-    .filter((t) => t.type === "INCOME")
-    .reduce((sum, t) => sum + toDisplay(t.amount, t.currency), 0);
-  const expenses = transactions
-    .filter((t) => t.type === "EXPENSE")
-    .reduce((sum, t) => sum + toDisplay(t.amount, t.currency), 0);
+  const income = periodTotals
+    .filter((r) => r.type === "INCOME")
+    .reduce((sum, r) => sum + toDisplay(r._sum.amount, r.currency, r.fxRateToSek), 0);
+  const expenses = periodTotals
+    .filter((r) => r.type === "EXPENSE")
+    .reduce((sum, r) => sum + toDisplay(r._sum.amount, r.currency, r.fxRateToSek), 0);
 
   // Spending by category (expenses only), already in display currency.
+  const categoryNameById = new Map(categories.map((c) => [c.id, c.name]));
   const chartTotals = new Map<string, number>();
-  for (const t of transactions) {
-    if (t.type !== "EXPENSE") continue;
-    const name = t.category?.name ?? "Uncategorized";
-    chartTotals.set(name, (chartTotals.get(name) ?? 0) + toDisplay(t.amount, t.currency));
+  for (const r of categoryTotals) {
+    const name = (r.categoryId && categoryNameById.get(r.categoryId)) || "Uncategorized";
+    const value = toDisplay(r._sum.amount, r.currency, r.fxRateToSek);
+    chartTotals.set(name, (chartTotals.get(name) ?? 0) + value);
   }
   const chartData = [...chartTotals.entries()]
     .map(([name, value]) => ({ name, value }))
     .filter((d) => d.value > 0)
     .sort((a, b) => b.value - a.value);
 
-  // Income/expenses/net over time. For "all time" (no lower bound) anchor the first
-  // bucket on the earliest transaction (the list is ordered date desc).
-  const earliest = transactions.length
-    ? transactions[transactions.length - 1].date
-    : period.end;
-  const trendStart = period.start ?? earliest;
+  // Income/expenses/net over time.
+  const trendStart = period.start ?? earliestTx?.date ?? period.end;
   const buckets = bucketsFor(trendStart, period.end);
   const trendAgg = buckets.map(() => ({ income: 0, expenses: 0 }));
-  for (const t of transactions) {
-    const i = buckets.findIndex((b) => t.date >= b.start && t.date < b.end);
+  for (const r of dailyTotals) {
+    const i = buckets.findIndex((b) => r.date >= b.start && r.date < b.end);
     if (i === -1) continue;
-    const amt = toDisplay(t.amount, t.currency);
-    if (t.type === "INCOME") trendAgg[i].income += amt;
+    const amt = toDisplay(r._sum.amount, r.currency, r.fxRateToSek);
+    if (r.type === "INCOME") trendAgg[i].income += amt;
     else trendAgg[i].expenses += amt;
   }
   const trendData = buckets.map((b, i) => ({
@@ -117,9 +170,10 @@ export default async function DashboardPage({
     net: Math.round((trendAgg[i].income - trendAgg[i].expenses) * 100) / 100,
   }));
 
-  const listData = transactions.map((t) => ({
+  const listData = listRows.map((t) => ({
     id: t.id,
     amount: Number(t.amount),
+    amountDisplay: toDisplay(t.amount, t.currency, t.fxRateToSek),
     currency: t.currency,
     type: t.type,
     description: t.description,
@@ -135,18 +189,20 @@ export default async function DashboardPage({
     isDefault: c.isDefault,
   }));
 
-  // Current-month expense per category, normalised to SEK for the budget bars.
-  const spentSek: Record<string, number> = {};
+  // Current-month expense per category, already in the display currency.
+  const spentDisplay: Record<string, number> = {};
   for (const r of monthSpend) {
     if (!r.categoryId) continue;
-    const cur = isCurrency(r.currency) ? r.currency : DEFAULT_CURRENCY;
-    spentSek[r.categoryId] =
-      (spentSek[r.categoryId] ?? 0) + convert(Number(r._sum.amount ?? 0), cur, "SEK");
+    spentDisplay[r.categoryId] =
+      (spentDisplay[r.categoryId] ?? 0) + toDisplay(r._sum.amount, r.currency, r.fxRateToSek);
   }
+  // A budget is a forward-looking limit, so it converts at today's rate — unlike a
+  // transaction, which keeps the rate it was recorded at.
   const budgetData = budgets.map((b) => ({
     categoryId: b.categoryId,
     amount: Number(b.amount),
     currency: b.currency,
+    limitDisplay: toDisplay(b.amount, b.currency),
   }));
 
   // Investments: live prices (Yahoo) + live FX (Frankfurter), both cached with
@@ -155,10 +211,10 @@ export default async function DashboardPage({
     where: { userId },
     orderBy: { buyDate: "desc" },
   });
-  const [quotes, fx] = await Promise.all([
-    getQuotes(holdings.map((h) => h.symbol)),
-    getFxConverter(displayCurrency),
-  ]);
+  const quotes = await getQuotes(holdings.map((h) => h.symbol));
+  // Same converter as the cash side — this is what keeps a EUR worth the same
+  // amount on every tab.
+  const fx = (amount: number, from: string) => convert(amount, from);
   const holdingRows = holdings.map((h) => {
     const qty = Number(h.quantity);
     const buyPrice = Number(h.buyPrice);
@@ -197,14 +253,17 @@ export default async function DashboardPage({
 
   // Savings pot = all-time net, converted to the display currency.
   const pot = allNet.reduce((sum, r) => {
-    const v = toDisplay(r._sum.amount ?? 0, r.currency);
+    const v = toDisplay(r._sum.amount, r.currency, r.fxRateToSek);
     return sum + (r.type === "INCOME" ? v : -v);
   }, 0);
+  // Goals are forward-looking, so they convert at today's rate.
   const goalsData = goals.map((g) => ({
     id: g.id,
     name: g.name,
     target: g.targetAmount !== null ? Number(g.targetAmount) : null,
+    targetDisplay: g.targetAmount !== null ? toDisplay(g.targetAmount, g.currency) : null,
     allocated: Number(g.allocatedAmount),
+    allocatedDisplay: toDisplay(g.allocatedAmount, g.currency),
     currency: g.currency,
   }));
 
@@ -265,6 +324,7 @@ export default async function DashboardPage({
             transactions={listData}
             categories={categoryOptions}
             displayCurrency={displayCurrency}
+            total={listTotal}
           />
         </TabsContent>
 
@@ -273,7 +333,7 @@ export default async function DashboardPage({
           <BudgetManager
             categories={categoryOptions}
             budgets={budgetData}
-            spentSek={spentSek}
+            spentDisplay={spentDisplay}
             displayCurrency={displayCurrency}
           />
         </TabsContent>

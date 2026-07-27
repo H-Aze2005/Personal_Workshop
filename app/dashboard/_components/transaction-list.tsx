@@ -14,12 +14,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { formatCurrency } from "@/lib/utils";
-import { CURRENCIES, convert, isCurrency, DEFAULT_CURRENCY, type Currency } from "@/lib/currency";
+import { CURRENCIES, type Currency } from "@/lib/currency";
 import { EditTransactionDialog } from "./edit-transaction-dialog";
 
 type Item = {
   id: string;
-  amount: number;
+  amount: number; // native currency, as recorded
+  amountDisplay: number; // converted server-side; see lib/fx.ts
   currency: string;
   type: "INCOME" | "EXPENSE";
   description: string | null;
@@ -36,10 +37,12 @@ export function TransactionList({
   transactions,
   categories,
   displayCurrency,
+  total,
 }: {
   transactions: Item[];
   categories: Category[];
   displayCurrency: Currency;
+  total: number; // rows in the period; may exceed what was loaded
 }) {
   const [pending, startTransition] = useTransition();
   const [search, setSearch] = useState("");
@@ -65,10 +68,12 @@ export function TransactionList({
       switch (sort) {
         case "date-asc":
           return a.date.localeCompare(b.date);
+        // Sort on the converted amount so a mixed-currency list orders by real
+        // value rather than by raw number.
         case "amount-desc":
-          return b.amount - a.amount;
+          return b.amountDisplay - a.amountDisplay;
         case "amount-asc":
-          return a.amount - b.amount;
+          return a.amountDisplay - b.amountDisplay;
         case "date-desc":
         default:
           return b.date.localeCompare(a.date);
@@ -139,6 +144,14 @@ export function TransactionList({
       <p className="text-xs text-muted-foreground">
         {visible.length} of {transactions.length} transaction
         {transactions.length === 1 ? "" : "s"}
+        {transactions.length < total && (
+          <>
+            {" · "}
+            <span className="text-amber-600">
+              showing the {transactions.length} most recent of {total} in this period
+            </span>
+          </>
+        )}
       </p>
 
       {visible.length === 0 ? (
@@ -153,9 +166,7 @@ export function TransactionList({
         <Card>
           <CardContent className="divide-y p-0">
             {visible.map((t) => {
-              const native = isCurrency(t.currency) ? t.currency : DEFAULT_CURRENCY;
-              const converted = convert(t.amount, native, displayCurrency);
-              const differs = native !== displayCurrency;
+              const differs = t.currency !== displayCurrency;
               return (
               <div key={t.id} className="flex items-center justify-between p-4">
                 <div>
@@ -175,11 +186,11 @@ export function TransactionList({
                       }`}
                     >
                       {t.type === "INCOME" ? "+" : "-"}
-                      {formatCurrency(converted, displayCurrency)}
+                      {formatCurrency(t.amountDisplay, displayCurrency)}
                     </span>
                     {differs && (
                       <span className="block text-xs text-muted-foreground">
-                        {formatCurrency(t.amount, native)}
+                        {formatCurrency(t.amount, t.currency)}
                       </span>
                     )}
                   </span>

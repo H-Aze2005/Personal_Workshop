@@ -15,13 +15,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { formatCurrency } from "@/lib/utils";
-import { CURRENCIES, convert, isCurrency, DEFAULT_CURRENCY, type Currency } from "@/lib/currency";
+import { CURRENCIES, DEFAULT_CURRENCY, type Currency } from "@/lib/currency";
 
 export type Goal = {
   id: string;
   name: string;
-  target: number | null;
+  target: number | null; // native currency, as set
+  targetDisplay: number | null; // converted server-side; see lib/fx.ts
   allocated: number;
+  allocatedDisplay: number;
   currency: string;
 };
 
@@ -40,11 +42,8 @@ export function GoalsPanel({
   const [createCurrency, setCreateCurrency] = useState(DEFAULT_CURRENCY as string);
   const createRef = useRef<HTMLFormElement>(null);
 
-  const toDisplay = (amount: number, cur: string) =>
-    convert(amount, (isCurrency(cur) ? cur : DEFAULT_CURRENCY) as Currency, displayCurrency);
-
-  const allocatedDisplay = goals.reduce((s, g) => s + toDisplay(g.allocated, g.currency), 0);
-  const unallocated = potDisplay - allocatedDisplay;
+  const allocatedTotal = goals.reduce((s, g) => s + g.allocatedDisplay, 0);
+  const unallocated = potDisplay - allocatedTotal;
 
   function saveAllocation(g: Goal) {
     const raw = alloc[g.id];
@@ -93,7 +92,7 @@ export function GoalsPanel({
             <CardTitle className="text-sm text-muted-foreground">Allocated to goals</CardTitle>
           </CardHeader>
           <CardContent className="text-2xl font-semibold">
-            {formatCurrency(allocatedDisplay, displayCurrency)}
+            {formatCurrency(allocatedTotal, displayCurrency)}
           </CardContent>
         </Card>
         <Card>
@@ -119,10 +118,10 @@ export function GoalsPanel({
         <Card>
           <CardContent className="divide-y p-0">
             {goals.map((g) => {
-              const cur = (isCurrency(g.currency) ? g.currency : DEFAULT_CURRENCY) as Currency;
-              // Display amounts in the display currency; the ratio is currency-independent.
-              const allocatedDisp = toDisplay(g.allocated, g.currency);
-              const targetDisp = g.target ? toDisplay(g.target, g.currency) : null;
+              const cur = g.currency;
+              // Amounts arrive in the display currency; the ratio is currency-independent.
+              const allocatedDisp = g.allocatedDisplay;
+              const targetDisp = g.target ? g.targetDisplay : null;
               const pctVal =
                 g.target && g.target > 0 ? Math.min(100, (g.allocated / g.target) * 100) : null;
               return (

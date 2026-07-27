@@ -6,15 +6,37 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { CURRENCIES } from "@/lib/currency";
+import { getRates, sekPerUnit } from "@/lib/fx";
+
+// Amounts must fit Decimal(12,2) — anything larger is a Prisma error at the DB
+// layer, which surfaces as an unstyled crash instead of a field message.
+const MAX_AMOUNT = 9_999_999_999;
 
 const transactionSchema = z.object({
-  amount: z.coerce.number().positive("Amount must be greater than zero"),
+  amount: z.coerce
+    .number()
+    .positive("Amount must be greater than zero")
+    .max(MAX_AMOUNT, "Amount is too large"),
   type: z.enum(["INCOME", "EXPENSE"]),
   currency: z.enum(CURRENCIES).default("SEK"),
   description: z.string().max(200).optional(),
   date: z.coerce.date(),
   categoryId: z.string().optional(),
 });
+
+// Update accepts explicit nulls so the edit form can *clear* a field. Prisma
+// treats `undefined` as "leave unchanged", so a cleared input has to arrive as
+// null or the change silently no-ops.
+const transactionUpdateSchema = transactionSchema.extend({
+  description: z.string().max(200).nullable(),
+  categoryId: z.string().nullable(),
+});
+
+// Empty form inputs mean "cleared" on update, not "absent".
+const orNull = (v: FormDataEntryValue | null) => {
+  const s = typeof v === "string" ? v.trim() : "";
+  return s === "" ? null : s;
+};
 
 async function requireUserId() {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -62,6 +84,10 @@ export async function addTransaction(formData: FormData) {
     }
   }
 
+  // Freeze today's rate onto the row so this transaction keeps its value even
+  // as the live rate moves (see lib/fx.ts).
+  const fxRateToSek = sekPerUnit(await getRates(), data.currency);
+
   await prisma.transaction.create({
     data: {
       amount: data.amount,
@@ -70,6 +96,7 @@ export async function addTransaction(formData: FormData) {
       description: data.description,
       date: data.date,
       categoryId: data.categoryId,
+      fxRateToSek,
       userId,
     },
   });
@@ -86,13 +113,13 @@ export async function updateTransaction(id: string, formData: FormData) {
     return { error: "You must be signed in." };
   }
 
-  const parsed = transactionSchema.safeParse({
+  const parsed = transactionUpdateSchema.safeParse({
     amount: formData.get("amount"),
     type: formData.get("type"),
     currency: formData.get("currency") || undefined,
-    description: formData.get("description") || undefined,
+    description: orNull(formData.get("description")),
     date: formData.get("date"),
-    categoryId: formData.get("categoryId") || undefined,
+    categoryId: orNull(formData.get("categoryId")),
   });
 
   if (!parsed.success) {
@@ -108,6 +135,10 @@ export async function updateTransaction(id: string, formData: FormData) {
     }
   }
 
+  // Re-stamp the rate: the currency may have changed, and an edit is a fresh
+  // statement of what this transaction is worth.
+  const fxRateToSek = sekPerUnit(await getRates(), data.currency);
+
   // The userId in the where clause makes it impossible to edit another
   // user's row — updateMany returns count 0 rather than touching anything.
   const result = await prisma.transaction.updateMany({
@@ -119,6 +150,7 @@ export async function updateTransaction(id: string, formData: FormData) {
       description: data.description,
       date: data.date,
       categoryId: data.categoryId,
+      fxRateToSek,
     },
   });
 

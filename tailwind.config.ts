@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import tailwindcssAnimate from "tailwindcss-animate";
 
 const config: Config = {
   darkMode: ["class"],
@@ -51,7 +52,9 @@ const config: Config = {
       },
     },
   },
-  plugins: [require("tailwindcss-animate")],
+  // Imported rather than require()d: Node 20+ loads this .ts config as ESM, where
+  // `require` is undefined and the dev server crashes on first CSS compile.
+  plugins: [tailwindcssAnimate],
 };
 
 export default config;
