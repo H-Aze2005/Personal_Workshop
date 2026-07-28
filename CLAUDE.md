@@ -74,9 +74,10 @@ app/
       transaction-list.tsx     filter / sort / edit / delete list
       edit-transaction-dialog.tsx
       manage-categories-dialog.tsx
-      summary-cards.tsx        income / expenses / net
-      spending-chart.tsx       spending-by-category pie
-      trend-chart.tsx          income / expenses / net over time
+      flow-bar.tsx             THE signature instrument — in/out split at break-even
+      category-breakdown.tsx   spending by category, ranked bars (no Recharts)
+      stat-row.tsx             three related figures in one hairline-split panel
+      trend-chart.tsx          income / expenses / net over time (Recharts)
       budget-manager.tsx       budget bars + inline set form
       investments-panel.tsx    holdings, portfolio value, P&L
       add-holding-dialog.tsx   symbol autocomplete
@@ -97,7 +98,10 @@ lib/
   currency.ts                  supported currencies + offline fallback rates
   market.ts                    Yahoo quotes + symbol search
   period.ts                    period presets, resolution, chart bucketing
+  brand.ts                     mark stops, category ramp, FLOW_HEX, categoryColor()
   utils.ts                     cn() + formatCurrency()
+components/brand/logo.tsx      the mark (<Logo>) and <Wordmark>
+app/icon.svg, public/logo.svg  favicon (Next auto-wires app/icon.svg) + raw asset
 middleware.ts                  optimistic route protection for /dashboard
 prisma/
   schema.prisma                auth models + app models
@@ -204,6 +208,31 @@ These are deliberate security/correctness decisions. Preserve them in any new co
     currency toggle. This is deliberate: it puts the `dark` class in the first HTML byte,
     which a `localStorage` toggle cannot do without a flash of the wrong theme.
 
+17. **The logo's spectrum is the app's VALUE AXIS, not an accent.** The mark is a ring
+    whose gradient runs red → purple → violet → blue. That maps onto cash flow: red is
+    money leaving (`--flow-out`), blue is money arriving (`--flow-in`), violet is
+    break-even and the brand colour (`--flow-mid`). Income is therefore **blue, not
+    green** — deliberate, because red↔blue is a continuous spectrum through purple
+    where red↔green is not, and red/green is the worst pair for the commonest colour
+    vision deficiency. Use `text-flow-in` / `text-flow-out`; never reintroduce raw
+    `text-green-600` / `text-red-600`, which had no dark-mode variant.
+
+18. **The gradient touches data instruments only** — the flow bar, budget and goal
+    bars, the mark. Never a button, a heading, or a card border. That discipline is the
+    whole reason the identity reads as an encoding rather than as generic gradient SaaS.
+
+19. **Category colour is hashed from the category id, never from sort rank.** See
+    `categoryColor()` in `lib/brand.ts`; a stored `Category.color` wins. The old pie
+    indexed a palette by position in a sorted list, so a category changed colour
+    whenever its spending rank moved. `npm run db:seed` re-applies the default
+    categories' brand colours to existing rows, not just to new ones.
+
+20. **Recharts needs literal colours.** It writes `stroke`/`fill` as SVG presentation
+    attributes on the rendered path, which a Tailwind class on the wrapping `<g>` does
+    not reliably override. The dashboard already resolves the theme server-side, so it
+    passes `theme` down and the chart reads `FLOW_HEX[theme]` from `lib/brand.ts`. Keep
+    those hexes in sync with the `--flow-*` variables in `globals.css`.
+
 ## Gotchas already hit
 
 - Decimal -> number conversion must happen server-side; passing a Prisma Decimal
@@ -217,7 +246,11 @@ These are deliberate security/correctness decisions. Preserve them in any new co
 - Radix `Select` rejects `value=""`, so an explicit "clear this" option needs a
   sentinel value (see `NO_CATEGORY` in `edit-transaction-dialog.tsx`).
 - Radix `Tabs` does not mount inactive panels, but the server still computes every
-  tab's data on each request.
+  tab's data on each request. Inactive panels are also absent from the SSR HTML, so
+  you cannot verify the Budgets/Goals panels by curling the page — only Overview.
+- The flow bar animates its split with a CSS keyframe fed by an inline `--split`
+  custom property. That is what keeps it a *server* component: a `useState`-driven
+  animation would need `"use client"` and would flash on hydration.
 
 ## Status
 
@@ -225,6 +258,9 @@ Built and running locally: auth (signup/login/logout); full transaction CRUD wit
 filtering, sorting and search; default + custom categories with a management dialog;
 per-category monthly budgets; investments with live quotes and P&L; savings goals;
 a period selector with adaptive trend bucketing; and a SEK/EUR display toggle.
+
+Visually it now has an identity derived from the personal mark rather than stock
+shadcn slate — see conventions 17–20, and the type/colour tokens in `globals.css`.
 
 See `PROJECT_AUDIT.md` for a full audit, open findings and a prioritised roadmap.
 
@@ -255,3 +291,14 @@ real data before trusting them, and never leave seeded test data behind.
   where interactivity is needed (`"use client"`).
 - Keep UI components in `components/ui/` self-contained (no shadcn CLI dependency),
   or migrate to the shadcn CLI deliberately if you'd rather manage them that way.
+- **Type has two roles and only two.** Familjen Grotesk (a Swedish grotesque — apt,
+  given what the money is for) carries display and body; IBM Plex Mono carries every
+  *figure*. Any amount, date, ticker, quantity or percentage gets `.num`, which sets
+  the mono and `tabular-nums` so columns align. Section headings are `.eyebrow`
+  (uppercase mono, 11px), not another size of the body face.
+- **No drop shadows except on true overlays** (`shadow-overlay`, for dialogs and the
+  select popover). Panels separate from the ground by a hairline border plus the fact
+  that `--background` is tinted and `--card` is not.
+- Radius comes from three tokens: `rounded-panel` (14px) for surfaces, `rounded-lg`
+  (10px) for controls, `rounded-sm` (8px) for chips. `Card` used to hardcode
+  `rounded-xl` while controls derived from `--radius`; don't reintroduce that split.

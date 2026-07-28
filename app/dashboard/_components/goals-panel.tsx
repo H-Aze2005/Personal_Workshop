@@ -4,7 +4,7 @@ import { useRef, useState, useTransition } from "react";
 import { Trash2 } from "lucide-react";
 import { createGoal, updateGoal, deleteGoal } from "@/app/actions/goals";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/select";
 import { formatCurrency } from "@/lib/utils";
 import { CURRENCIES, DEFAULT_CURRENCY, type Currency } from "@/lib/currency";
+import { StatRow } from "./stat-row";
 
 export type Goal = {
   id: string;
@@ -79,37 +80,29 @@ export function GoalsPanel({
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm text-muted-foreground">Savings pot (cash net)</CardTitle>
-          </CardHeader>
-          <CardContent className="text-2xl font-semibold">
-            {formatCurrency(potDisplay, displayCurrency)}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm text-muted-foreground">Allocated to goals</CardTitle>
-          </CardHeader>
-          <CardContent className="text-2xl font-semibold">
-            {formatCurrency(allocatedTotal, displayCurrency)}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm text-muted-foreground">Unallocated (free)</CardTitle>
-          </CardHeader>
-          <CardContent
-            className={`text-2xl font-semibold ${unallocated < 0 ? "text-red-600" : "text-green-600"}`}
-          >
-            {formatCurrency(unallocated, displayCurrency)}
-          </CardContent>
-        </Card>
-      </div>
+      <StatRow
+        items={[
+          {
+            label: "Savings pot",
+            value: formatCurrency(potDisplay, displayCurrency),
+            note: "all-time cash net",
+          },
+          {
+            label: "Allocated",
+            value: formatCurrency(allocatedTotal, displayCurrency),
+            note: "earmarked across goals",
+          },
+          {
+            label: "Unallocated",
+            value: formatCurrency(unallocated, displayCurrency),
+            tone: unallocated < 0 ? "out" : "in",
+            note: "free to assign",
+          },
+        ]}
+      />
 
       {unallocated < 0 && (
-        <p className="text-sm text-red-600">
+        <p className="text-sm text-flow-out">
           You&apos;ve allocated more than your available cash. Reduce a goal&apos;s amount.
         </p>
       )}
@@ -127,16 +120,21 @@ export function GoalsPanel({
                 g.target && g.target > 0 ? Math.min(100, (g.allocated / g.target) * 100) : null;
               return (
                 <div key={g.id} className="space-y-2 p-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-3">
                     <span className="font-medium">{g.name}</span>
                     <div className="flex items-center gap-3">
-                      <span className="text-sm text-muted-foreground">
+                      <span className="num text-sm text-muted-foreground">
                         {formatCurrency(allocatedDisp, displayCurrency)}
                         {targetDisp !== null ? ` / ${formatCurrency(targetDisp, displayCurrency)}` : ""}
                       </span>
                       <ConfirmDialog
                         trigger={
-                          <Button variant="ghost" size="icon" aria-label={`Delete ${g.name}`}>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            className="text-muted-foreground hover:text-destructive"
+                            aria-label={`Delete ${g.name}`}
+                          >
                             <Trash2 className="h-4 w-4" />
                           </Button>
                         }
@@ -151,14 +149,26 @@ export function GoalsPanel({
                       />
                     </div>
                   </div>
+                  {/* The mirror of the budget bar: saving is money coming in, so
+                      progress runs violet -> blue as the target approaches, where
+                      a budget runs violet -> red. Same axis, opposite pole. */}
                   {pctVal !== null && (
                     <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-                      <div className="h-full rounded-full bg-primary" style={{ width: `${pctVal}%` }} />
+                      <div
+                        className="bar-fill h-full rounded-full"
+                        style={{
+                          width: `${pctVal}%`,
+                          backgroundImage:
+                            "linear-gradient(to right, hsl(var(--flow-mid)), hsl(var(--flow-in)))",
+                          backgroundSize:
+                            pctVal > 0 ? `${10000 / pctVal}% 100%` : "100% 100%",
+                        }}
+                      />
                     </div>
                   )}
                   {/* This replaces the allocated total rather than adding to it, so
                       the label has to say so — "New amount" read as an increment. */}
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Input
                       type="number"
                       step="0.01"
@@ -188,7 +198,7 @@ export function GoalsPanel({
       )}
 
       <Card>
-        <CardContent className="pt-6">
+        <CardContent className="p-5">
           <form ref={createRef} action={create} className="grid gap-3 sm:grid-cols-4">
             <div className="space-y-1 sm:col-span-2">
               <Label htmlFor="goal-name">New goal</Label>

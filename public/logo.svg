@@ -1,0 +1,11 @@
+<svg width="101" height="101" viewBox="0 0 101 101" fill="none" xmlns="http://www.w3.org/2000/svg">
+<circle cx="50.7107" cy="50.7107" r="42.5" transform="rotate(-45 50.7107 50.7107)" stroke="url(#mark)" stroke-width="15"/>
+<defs>
+<linearGradient id="mark" x1="50.7107" y1="0.710693" x2="50.7107" y2="100.711" gradientUnits="userSpaceOnUse">
+<stop stop-color="#FF0000" stop-opacity="0.8"/>
+<stop offset="0.4" stop-color="#800080"/>
+<stop offset="0.8" stop-color="#4000BF"/>
+<stop offset="1" stop-color="#0000FF" stop-opacity="0.8"/>
+</linearGradient>
+</defs>
+</svg>

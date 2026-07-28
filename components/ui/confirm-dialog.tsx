@@ -47,7 +47,7 @@ export function ConfirmDialog({
         </DialogHeader>
 
         {consequences && consequences.length > 0 && (
-          <ul className="list-disc space-y-1 rounded-md bg-muted p-3 pl-7 text-sm text-muted-foreground">
+          <ul className="list-disc space-y-1 rounded-lg border border-destructive/25 bg-destructive/[0.06] p-3 pl-7 text-sm text-muted-foreground">
             {consequences.map((c) => (
               <li key={c}>{c}</li>
             ))}

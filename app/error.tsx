@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Logo } from "@/components/brand/logo";
 
 // Catches anything thrown while rendering a route or awaiting its data — most
 // realistically a database or upstream-API failure. Without this the user gets an
@@ -21,16 +22,19 @@ export default function Error({
   return (
     <main className="flex min-h-screen items-center justify-center p-4">
       <Card className="w-full max-w-md">
-        <CardHeader>
-          <CardTitle className="text-xl">Something went wrong</CardTitle>
+        <CardHeader className="p-6 pb-0">
+          <Logo size={36} className="mb-2" />
+          <CardTitle className="text-xl">This page failed to load</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4 p-6">
           <p className="text-sm text-muted-foreground">
-            Your data is safe — this page just failed to load. Try again, and if it keeps
-            happening check that the database is running.
+            Your data is safe. Try again, and if it keeps happening check that the
+            database is running.
           </p>
           {error.digest && (
-            <p className="text-xs text-muted-foreground">Reference: {error.digest}</p>
+            <p className="num text-xs text-muted-foreground">
+              Reference: {error.digest}
+            </p>
           )}
           <div className="flex gap-2">
             <Button onClick={reset}>Try again</Button>

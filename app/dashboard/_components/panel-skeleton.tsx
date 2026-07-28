@@ -6,16 +6,15 @@ export function PanelSkeleton({ cards = 3, rows = 3 }: { cards?: number; rows?: 
   return (
     <div className="space-y-4" aria-busy="true" aria-live="polite">
       <span className="sr-only">Loading…</span>
-      <div className="grid gap-4 sm:grid-cols-3">
+      {/* Matches StatRow: one panel divided by hairlines, not separate cards. */}
+      <Card className="grid divide-y divide-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         {Array.from({ length: cards }).map((_, i) => (
-          <Card key={i}>
-            <CardContent className="space-y-2 pt-6">
-              <div className="h-3 w-24 animate-pulse rounded bg-muted" />
-              <div className="h-7 w-32 animate-pulse rounded bg-muted" />
-            </CardContent>
-          </Card>
+          <div key={i} className="space-y-2.5 p-5">
+            <div className="h-2.5 w-24 animate-pulse rounded bg-muted" />
+            <div className="h-6 w-32 animate-pulse rounded bg-muted" />
+          </div>
         ))}
-      </div>
+      </Card>
       <Card>
         <CardContent className="divide-y p-0">
           {Array.from({ length: rows }).map((_, i) => (

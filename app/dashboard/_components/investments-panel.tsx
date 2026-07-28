@@ -4,10 +4,11 @@ import { useTransition } from "react";
 import { Trash2 } from "lucide-react";
 import { deleteHolding } from "@/app/actions/holdings";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { AddHoldingDialog } from "./add-holding-dialog";
+import { StatRow } from "./stat-row";
 
 export type HoldingRow = {
   id: string;
@@ -33,9 +34,11 @@ export type PortfolioTotals = {
   invested: number; // all-in cost incl. unpriced holdings
 };
 
+// Gains sit on the "in" pole of the value axis, losses on the "out" pole — the
+// same encoding the flow bar and the transaction list use.
 function plClass(n: number | null) {
   if (n === null) return "text-muted-foreground";
-  return n >= 0 ? "text-green-600" : "text-red-600";
+  return n >= 0 ? "text-flow-in" : "text-flow-out";
 }
 function pct(n: number | null) {
   if (n === null) return "—";
@@ -55,43 +58,35 @@ export function InvestmentsPanel({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-medium">Investments</h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="eyebrow">Investments</h2>
         <AddHoldingDialog />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm text-muted-foreground">Portfolio value</CardTitle>
-          </CardHeader>
-          <CardContent className="text-2xl font-semibold">
-            {formatCurrency(totals.value, displayCurrency)}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm text-muted-foreground">Invested</CardTitle>
-          </CardHeader>
-          <CardContent className="text-2xl font-semibold">
-            {formatCurrency(totals.invested, displayCurrency)}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm text-muted-foreground">Profit / Loss</CardTitle>
-          </CardHeader>
-          <CardContent className={`text-2xl font-semibold ${plClass(totals.pl)}`}>
-            {formatCurrency(totals.pl, displayCurrency)}{" "}
-            <span className="text-base">({pct(totals.plPct)})</span>
-          </CardContent>
-        </Card>
-      </div>
+      <StatRow
+        items={[
+          {
+            label: "Portfolio value",
+            value: formatCurrency(totals.value, displayCurrency),
+          },
+          {
+            label: "Invested",
+            value: formatCurrency(totals.invested, displayCurrency),
+          },
+          {
+            label: "Profit / loss",
+            value: formatCurrency(totals.pl, displayCurrency),
+            tone: totals.pl >= 0 ? "in" : "out",
+            note: pct(totals.plPct),
+          },
+        ]}
+      />
 
       {rows.length === 0 ? (
         <Card>
-          <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            No holdings yet. Add one to start tracking.
+          <CardContent className="p-10 text-center text-sm text-muted-foreground">
+            No holdings yet. Add one and its live price, value and profit appear
+            here.
           </CardContent>
         </Card>
       ) : (
@@ -101,10 +96,14 @@ export function InvestmentsPanel({
               <div key={h.id} className="flex items-center justify-between gap-3 p-4">
                 <div className="min-w-0">
                   <p className="font-medium">
-                    {h.symbol}
-                    {h.name ? <span className="ml-2 text-xs text-muted-foreground">{h.name}</span> : null}
+                    <span className="num">{h.symbol}</span>
+                    {h.name ? (
+                      <span className="ml-2 text-xs font-normal text-muted-foreground">
+                        {h.name}
+                      </span>
+                    ) : null}
                   </p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="num text-xs text-muted-foreground">
                     {h.quantity} @ {formatCurrency(h.buyPrice, h.buyCurrency)} ·{" "}
                     {formatDate(h.buyDate)}
                     {h.priceNative !== null && h.quoteCurrency
@@ -112,18 +111,23 @@ export function InvestmentsPanel({
                       : " · price unavailable"}
                   </p>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex shrink-0 items-center gap-1 sm:gap-3">
                   <div className="text-right">
-                    <span className="block font-semibold">
+                    <span className="num block font-semibold">
                       {h.value !== null ? formatCurrency(h.value, displayCurrency) : "—"}
                     </span>
-                    <span className={`block text-xs ${plClass(h.pl)}`}>
+                    <span className={`num block text-xs ${plClass(h.pl)}`}>
                       {h.pl !== null ? formatCurrency(h.pl, displayCurrency) : ""} {pct(h.plPct)}
                     </span>
                   </div>
                   <ConfirmDialog
                     trigger={
-                      <Button variant="ghost" size="icon" aria-label={`Delete ${h.symbol}`}>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="text-muted-foreground hover:text-destructive"
+                        aria-label={`Delete ${h.symbol}`}
+                      >
                         <Trash2 className="h-4 w-4" />
                       </Button>
                     }

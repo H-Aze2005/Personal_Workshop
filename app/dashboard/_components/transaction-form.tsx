@@ -48,9 +48,11 @@ export function TransactionForm({ categories }: { categories: Category[] }) {
 
   return (
     <Card>
-      <CardContent className="pt-6">
+      <CardContent className="p-5">
         <form ref={formRef} action={action} className="space-y-4">
-          <div className="grid grid-cols-3 gap-3">
+          {/* Type and currency are narrow; amount needs the room. Stacks on
+              mobile rather than squeezing three controls into 375px. */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_1.4fr_1fr]">
             <div className="space-y-2">
               <Label>Type</Label>
               <Select value={type} onValueChange={setType}>

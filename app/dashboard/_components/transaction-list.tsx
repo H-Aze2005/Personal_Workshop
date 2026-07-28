@@ -148,7 +148,7 @@ export function TransactionList({
         {transactions.length < total && (
           <>
             {" · "}
-            <span className="text-amber-600">
+            <span className="text-warn">
               showing the {transactions.length} most recent of {total} in this period
             </span>
           </>
@@ -169,28 +169,28 @@ export function TransactionList({
             {visible.map((t) => {
               const differs = t.currency !== displayCurrency;
               return (
-              <div key={t.id} className="flex items-center justify-between p-4">
-                <div>
-                  <p className="font-medium">
+              <div key={t.id} className="flex items-center justify-between gap-3 p-4">
+                <div className="min-w-0">
+                  <p className="truncate font-medium">
                     {t.description || t.categoryName || "Transaction"}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {formatDate(t.date)}
+                    <span className="num">{formatDate(t.date)}</span>
                     {t.categoryName ? ` · ${t.categoryName}` : ""}
                   </p>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex shrink-0 items-center gap-1 sm:gap-3">
                   <span className="text-right">
                     <span
-                      className={`block font-semibold ${
-                        t.type === "INCOME" ? "text-green-600" : "text-red-600"
+                      className={`num block font-semibold ${
+                        t.type === "INCOME" ? "text-flow-in" : "text-flow-out"
                       }`}
                     >
-                      {t.type === "INCOME" ? "+" : "-"}
+                      {t.type === "INCOME" ? "+" : "−"}
                       {formatCurrency(t.amountDisplay, displayCurrency)}
                     </span>
                     {differs && (
-                      <span className="block text-xs text-muted-foreground">
+                      <span className="num block text-xs text-muted-foreground">
                         {formatCurrency(t.amount, t.currency)}
                       </span>
                     )}
@@ -198,7 +198,12 @@ export function TransactionList({
                   <EditTransactionDialog transaction={t} categories={categories} />
                   <ConfirmDialog
                     trigger={
-                      <Button variant="ghost" size="icon" aria-label="Delete transaction">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="text-muted-foreground hover:text-destructive"
+                        aria-label="Delete transaction"
+                      >
                         <Trash2 className="h-4 w-4" />
                       </Button>
                     }

@@ -6,10 +6,12 @@ import { prisma } from "@/lib/prisma";
 import { isCurrency, DEFAULT_CURRENCY, type Currency } from "@/lib/currency";
 import { resolvePeriod, periodWhere, bucketsFor } from "@/lib/period";
 import { getRates, makeConverter } from "@/lib/fx";
+import { categoryColor } from "@/lib/brand";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Card, CardContent } from "@/components/ui/card";
-import { SummaryCards } from "./_components/summary-cards";
-import { SpendingChart } from "./_components/spending-chart";
+import { Wordmark } from "@/components/brand/logo";
+import { FlowBar } from "./_components/flow-bar";
+import { CategoryBreakdown } from "./_components/category-breakdown";
 import { TrendChart } from "./_components/trend-chart";
 import { BudgetManager } from "./_components/budget-manager";
 import { InvestmentsTab } from "./_components/investments-tab";
@@ -144,15 +146,27 @@ export default async function DashboardPage({
     .reduce((sum, r) => sum + toDisplay(r._sum.amount, r.currency, r.fxRateToSek), 0);
 
   // Spending by category (expenses only), already in display currency.
-  const categoryNameById = new Map(categories.map((c) => [c.id, c.name]));
+  //
+  // Keyed by category id rather than name so the colour can be derived from the
+  // id. The old pie indexed a palette by sort position, which meant a category
+  // changed colour whenever its spending rank moved.
+  const categoryById = new Map(categories.map((c) => [c.id, c]));
   const chartTotals = new Map<string, number>();
   for (const r of categoryTotals) {
-    const name = (r.categoryId && categoryNameById.get(r.categoryId)) || "Uncategorized";
+    const key = r.categoryId ?? "uncategorized";
     const value = toDisplay(r._sum.amount, r.currency, r.fxRateToSek);
-    chartTotals.set(name, (chartTotals.get(name) ?? 0) + value);
+    chartTotals.set(key, (chartTotals.get(key) ?? 0) + value);
   }
   const chartData = [...chartTotals.entries()]
-    .map(([name, value]) => ({ name, value }))
+    .map(([key, value]) => {
+      const category = categoryById.get(key);
+      return {
+        key,
+        name: category?.name ?? "Uncategorised",
+        value,
+        color: categoryColor(key, category?.color),
+      };
+    })
     .filter((d) => d.value > 0)
     .sort((a, b) => b.value - a.value);
 
@@ -220,11 +234,10 @@ export default async function DashboardPage({
 
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-4 md:p-8">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">Finance Tracker</h1>
-          <p className="text-sm text-muted-foreground">Welcome, {session.user.name}</p>
-        </div>
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <h1>
+          <Wordmark subtitle={session.user.name} />
+        </h1>
         <div className="flex flex-wrap items-center gap-2">
           <PeriodSelector value={period.key} from={period.from} to={period.to} />
           <CurrencyToggle value={displayCurrency} />
@@ -248,44 +261,48 @@ export default async function DashboardPage({
           {!hasAnyTransactions && (
             <Card>
               <CardContent className="space-y-1 py-8 text-center">
-                <p className="font-medium">Welcome — nothing logged yet</p>
+                <p className="font-medium">Start with one transaction</p>
                 <p className="text-sm text-muted-foreground">
-                  Add your first income or expense below and your summary, trend and
-                  category breakdown will start filling in.
+                  Log an income or an expense below. The bar above fills from both
+                  ends, and the trend and category breakdown follow.
                 </p>
               </CardContent>
             </Card>
           )}
 
-          <SummaryCards
+          <FlowBar
             income={income}
             expenses={expenses}
             displayCurrency={displayCurrency}
             periodLabel={period.label}
           />
 
-          <div className="space-y-4">
-            <h2 className="text-lg font-medium">Trend · {period.label}</h2>
-            <TrendChart data={trendData} displayCurrency={displayCurrency} />
-          </div>
+          <section className="space-y-3">
+            <h2 className="eyebrow">Trend · {period.label}</h2>
+            <TrendChart
+              data={trendData}
+              displayCurrency={displayCurrency}
+              theme={theme}
+            />
+          </section>
 
           <div className="grid gap-6 md:grid-cols-2">
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="text-lg font-medium">Add transaction</h2>
+            <section className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="eyebrow">Add transaction</h2>
                 <ManageCategoriesDialog categories={manageCategories} />
               </div>
               <TransactionForm categories={categoryOptions} />
-            </div>
-            <div className="space-y-4">
-              <h2 className="text-lg font-medium">By category · {period.label}</h2>
-              <SpendingChart data={chartData} displayCurrency={displayCurrency} />
-            </div>
+            </section>
+            <section className="space-y-3">
+              <h2 className="eyebrow">Where it went · {period.label}</h2>
+              <CategoryBreakdown data={chartData} displayCurrency={displayCurrency} />
+            </section>
           </div>
         </TabsContent>
 
-        <TabsContent value="transactions" className="space-y-4">
-          <h2 className="text-lg font-medium">Transactions · {period.label}</h2>
+        <TabsContent value="transactions" className="space-y-3">
+          <h2 className="eyebrow">Transactions · {period.label}</h2>
           <TransactionList
             transactions={listData}
             categories={categoryOptions}
@@ -295,8 +312,8 @@ export default async function DashboardPage({
         </TabsContent>
 
         <TabsContent value="budgets" className="space-y-4">
-          <div>
-            <h2 className="text-lg font-medium">Monthly budgets · this month</h2>
+          <div className="space-y-1">
+            <h2 className="eyebrow">Monthly budgets · this month</h2>
             {/* The page header shows the selected period; budgets deliberately
                 ignore it. Saying so avoids two unexplained time concepts on screen. */}
             <p className="text-sm text-muted-foreground">
@@ -320,8 +337,8 @@ export default async function DashboardPage({
           </Suspense>
         </TabsContent>
 
-        <TabsContent value="goals" className="space-y-4">
-          <h2 className="text-lg font-medium">Savings &amp; goals</h2>
+        <TabsContent value="goals" className="space-y-3">
+          <h2 className="eyebrow">Savings &amp; goals</h2>
           <Suspense fallback={<PanelSkeleton rows={2} />}>
             <GoalsTab userId={userId} displayCurrency={displayCurrency} />
           </Suspense>

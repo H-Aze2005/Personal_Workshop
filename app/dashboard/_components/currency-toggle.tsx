@@ -19,7 +19,7 @@ export function CurrencyToggle({ value }: { value: string }) {
     <div
       role="group"
       aria-label="Display currency"
-      className="inline-flex h-10 items-center rounded-md border border-input bg-background p-1"
+      className="inline-flex h-10 items-center rounded-lg border border-input bg-card p-1"
     >
       {CURRENCIES.map((c) => {
         const active = c === value;
@@ -30,7 +30,8 @@ export function CurrencyToggle({ value }: { value: string }) {
             onClick={() => select(c)}
             aria-pressed={active}
             className={cn(
-              "h-full rounded-sm px-3 text-sm font-medium transition-colors",
+              "h-full rounded-[6px] px-3 font-mono text-xs font-medium tracking-wide transition-colors",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               active
                 ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:text-foreground"

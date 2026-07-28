@@ -90,11 +90,14 @@ export function BudgetManager({
               const over = spent > limit;
               return (
                 <div key={c.id} className="space-y-2 p-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-3">
                     <span className="font-medium">{c.name}</span>
                     <div className="flex items-center gap-3">
-                      <span className={`text-sm ${over ? "text-red-600" : "text-muted-foreground"}`}>
-                        {formatCurrency(spent, displayCurrency)} / {formatCurrency(limit, displayCurrency)}
+                      <span
+                        className={`num text-sm ${over ? "text-flow-out" : "text-muted-foreground"}`}
+                      >
+                        {formatCurrency(spent, displayCurrency)} /{" "}
+                        {formatCurrency(limit, displayCurrency)}
                       </span>
                       <ConfirmDialog
                         trigger={
@@ -117,15 +120,29 @@ export function BudgetManager({
                       />
                     </div>
                   </div>
+                  {/* Spending is money going out, so the bar rides the out half of
+                      the mark's spectrum: violet at zero, reddening as it nears the
+                      limit. The gradient is scaled to the TRACK, not the fill, so
+                      the colour at the fill's edge reports how close you are. */}
                   <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
                     <div
-                      className={`h-full rounded-full ${over ? "bg-red-600" : "bg-primary"}`}
-                      style={{ width: `${over ? 100 : pct}%` }}
+                      className="bar-fill h-full rounded-full"
+                      style={{
+                        width: `${over ? 100 : pct}%`,
+                        backgroundImage: over
+                          ? undefined
+                          : "linear-gradient(to right, hsl(var(--flow-mid)), hsl(var(--flow-out)))",
+                        backgroundSize: pct > 0 ? `${10000 / pct}% 100%` : "100% 100%",
+                        backgroundColor: over ? "hsl(var(--flow-out))" : undefined,
+                      }}
                     />
                   </div>
                   {over && (
-                    <p className="text-xs text-red-600">
-                      Over by {formatCurrency(spent - limit, displayCurrency)}
+                    <p className="text-xs text-flow-out">
+                      Over by{" "}
+                      <span className="num">
+                        {formatCurrency(spent - limit, displayCurrency)}
+                      </span>
                     </p>
                   )}
                 </div>
@@ -135,8 +152,11 @@ export function BudgetManager({
             // No budget yet — inline set form.
             const d = getDraft(c.id);
             return (
-              <div key={c.id} className="flex items-center justify-between gap-2 p-4">
-                <span className="font-medium">{c.name}</span>
+              <div
+                key={c.id}
+                className="flex flex-wrap items-center justify-between gap-2 p-4"
+              >
+                <span className="font-medium text-muted-foreground">{c.name}</span>
                 <div className="flex items-center gap-2">
                   <Input
                     type="number"
