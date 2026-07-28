@@ -70,7 +70,8 @@ app/
   dashboard/
     page.tsx                   protected; loads + converts all data server-side
     _components/
-      transaction-form.tsx     add transaction
+      transaction-fields.tsx   THE five transaction fields + NO_CATEGORY, shared
+      add-transaction-dialog.tsx  primary action; trigger lives in the header
       transaction-list.tsx     filter / sort / edit / delete list
       edit-transaction-dialog.tsx
       manage-categories-dialog.tsx
@@ -244,7 +245,8 @@ These are deliberate security/correctness decisions. Preserve them in any new co
   `.ts` config as ESM and `next dev` crashes on first CSS compile otherwise. The
   production build does not surface this.
 - Radix `Select` rejects `value=""`, so an explicit "clear this" option needs a
-  sentinel value (see `NO_CATEGORY` in `edit-transaction-dialog.tsx`).
+  sentinel value — `NO_CATEGORY`, exported once from `transaction-fields.tsx` and
+  imported by both the add and the edit dialog.
 - Radix `Tabs` does not mount inactive panels, but the server still computes every
   tab's data on each request. Inactive panels are also absent from the SSR HTML, so
   you cannot verify the Budgets/Goals panels by curling the page — only Overview.

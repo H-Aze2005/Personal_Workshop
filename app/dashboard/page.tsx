@@ -17,7 +17,7 @@ import { BudgetManager } from "./_components/budget-manager";
 import { InvestmentsTab } from "./_components/investments-tab";
 import { GoalsTab } from "./_components/goals-tab";
 import { PanelSkeleton } from "./_components/panel-skeleton";
-import { TransactionForm } from "./_components/transaction-form";
+import { AddTransactionDialog } from "./_components/add-transaction-dialog";
 import { TransactionList } from "./_components/transaction-list";
 import { CurrencyToggle } from "./_components/currency-toggle";
 import { ThemeToggle } from "./_components/theme-toggle";
@@ -238,7 +238,11 @@ export default async function DashboardPage({
         <h1>
           <Wordmark subtitle={session.user.name} />
         </h1>
+        {/* The one filled button on screen. It comes first so it isn't adjacent to
+            Sign out, and it sits in the header rather than on Overview so a
+            transaction can be logged from any tab. */}
         <div className="flex flex-wrap items-center gap-2">
+          <AddTransactionDialog categories={categoryOptions} />
           <PeriodSelector value={period.key} from={period.from} to={period.to} />
           <CurrencyToggle value={displayCurrency} />
           <ThemeToggle value={theme} />
@@ -263,8 +267,9 @@ export default async function DashboardPage({
               <CardContent className="space-y-1 py-8 text-center">
                 <p className="font-medium">Start with one transaction</p>
                 <p className="text-sm text-muted-foreground">
-                  Log an income or an expense below. The bar above fills from both
-                  ends, and the trend and category breakdown follow.
+                  Use <span className="font-medium text-foreground">Add transaction</span>{" "}
+                  at the top. The bar below fills from both ends, and the trend and
+                  category breakdown follow.
                 </p>
               </CardContent>
             </Card>
@@ -286,19 +291,16 @@ export default async function DashboardPage({
             />
           </section>
 
-          <div className="grid gap-6 md:grid-cols-2">
-            <section className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="eyebrow">Add transaction</h2>
-                <ManageCategoriesDialog categories={manageCategories} />
-              </div>
-              <TransactionForm categories={categoryOptions} />
-            </section>
-            <section className="space-y-3">
+          {/* Full width now the add form has moved into the header dialog. Longer
+              bars against a shared baseline is the whole reason this panel is a
+              ranked list rather than a donut, so the extra room is the point. */}
+          <section className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
               <h2 className="eyebrow">Where it went · {period.label}</h2>
-              <CategoryBreakdown data={chartData} displayCurrency={displayCurrency} />
-            </section>
-          </div>
+              <ManageCategoriesDialog categories={manageCategories} />
+            </div>
+            <CategoryBreakdown data={chartData} displayCurrency={displayCurrency} />
+          </section>
         </TabsContent>
 
         <TabsContent value="transactions" className="space-y-3">

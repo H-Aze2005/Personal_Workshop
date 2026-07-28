@@ -115,8 +115,7 @@ export function ManageCategoriesDialog({ categories }: { categories: Category[] 
                   <div className="flex shrink-0 items-center gap-1">
                     <Button
                       variant="ghost"
-                      size="icon"
-                      className="h-8 w-8"
+                      size="icon-sm"
                       disabled={pending}
                       onClick={() => saveEdit(c.id)}
                       aria-label="Save"
@@ -125,8 +124,7 @@ export function ManageCategoriesDialog({ categories }: { categories: Category[] 
                     </Button>
                     <Button
                       variant="ghost"
-                      size="icon"
-                      className="h-8 w-8"
+                      size="icon-sm"
                       onClick={cancelEdit}
                       aria-label="Cancel"
                     >
@@ -148,8 +146,7 @@ export function ManageCategoriesDialog({ categories }: { categories: Category[] 
                     <div className="flex shrink-0 items-center gap-1">
                       <Button
                         variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
+                        size="icon-sm"
                         disabled={pending}
                         onClick={() => startEdit(c)}
                         aria-label={`Edit ${c.name}`}
@@ -160,8 +157,7 @@ export function ManageCategoriesDialog({ categories }: { categories: Category[] 
                         trigger={
                           <Button
                             variant="ghost"
-                            size="icon"
-                            className="h-8 w-8"
+                            size="icon-sm"
                             aria-label={`Delete ${c.name}`}
                           >
                             <Trash2 className="h-4 w-4" />
