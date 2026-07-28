@@ -81,9 +81,14 @@ app/
       investments-panel.tsx    holdings, portfolio value, P&L
       add-holding-dialog.tsx   symbol autocomplete
       goals-panel.tsx          savings pot + goal allocation
+      investments-tab.tsx      async server component (Suspense boundary)
+      goals-tab.tsx            async server component (Suspense boundary)
+      panel-skeleton.tsx       streaming fallback
       period-selector.tsx      presets + custom range (URL state)
       currency-toggle.tsx      SEK/EUR display (cookie state)
+      theme-toggle.tsx         light/dark (cookie state, SSR-applied)
       sign-out-button.tsx
+  error.tsx, global-error.tsx  error boundaries
 lib/
   auth.ts                      Better Auth server instance
   auth-client.ts               Better Auth React client (signIn/signUp/signOut/useSession)
@@ -178,6 +183,27 @@ These are deliberate security/correctness decisions. Preserve them in any new co
     Yahoo reports London stocks in `GBp` (pence); FX providers only know `GBP`, so an
     unnormalised quote passes through unconverted and reads 100× high.
 
+13. **All date boundaries are UTC.** Dates come from date-only inputs, which parse to
+    UTC midnight, so `lib/period.ts` builds every window with `Date.UTC` and labels
+    buckets with UTC accessors. Display uses `formatDate()` from `lib/utils.ts`, not
+    `toLocaleDateString` — the latter renders the previous day west of UTC. Never
+    reintroduce a local-time date constructor in query or bucket logic.
+
+14. **Destructive actions go through `ConfirmDialog`** (`components/ui/confirm-dialog.tsx`),
+    and must name any collateral damage in `consequences`. Deleting a category cascades
+    to its budget (`Budget.category` is `onDelete: Cascade`) while preserving its
+    transactions (`SetNull`) — that asymmetry is invisible unless the dialog says so.
+
+15. **Slow tabs are async server components behind `<Suspense>`.** Radix renders every
+    tab's children server-side even though it only mounts the active panel, so anything
+    awaiting an external API must sit behind its own boundary or it blocks first paint.
+    See `investments-tab.tsx` / `goals-tab.tsx`. `getRates()` is deduplicated by Next's
+    fetch cache, so multiple tabs calling it cost one request.
+
+16. **Theme is a cookie read server-side in `app/layout.tsx`** — the same pattern as the
+    currency toggle. This is deliberate: it puts the `dark` class in the first HTML byte,
+    which a `localStorage` toggle cannot do without a flash of the wrong theme.
+
 ## Gotchas already hit
 
 - Decimal -> number conversion must happen server-side; passing a Prisma Decimal
@@ -202,16 +228,24 @@ a period selector with adaptive trend bucketing; and a SEK/EUR display toggle.
 
 See `PROJECT_AUDIT.md` for a full audit, open findings and a prioritised roadmap.
 
+## Testing
+
+**There is no test suite, by explicit choice.** Both remediation passes were verified
+with throwaway scripts and a disposable account, deleted afterwards. If you add tests
+later, the pure functions in `lib/` — `bucketsFor`, `resolvePeriod`, `sekPerUnit`,
+`normaliseQuote` — are the highest-value targets: every money-math bug found in the
+audit would have been caught by one. Until then, verify money and date changes against
+real data before trusting them, and never leave seeded test data behind.
+
 ## Next up (not yet built)
 
-- **Error boundaries** — no `app/error.tsx` or `global-error.tsx` exists; an
-  unhandled DB error is an unstyled crash.
-- **Tests** — there are none. The pure functions in `lib/` (`bucketsFor`,
-  `resolvePeriod`, `sekPerUnit`, `normaliseQuote`) are the highest-value targets.
 - **Holding edit UI** — `updateHolding` exists but nothing calls it.
-- **List pagination** — the list is capped at 1000 rows and says so; filters are
-  client-side, so paginating means moving filters server-side too.
-- **Net worth** — combine the cash pot with portfolio value into one figure.
+- **Net worth** — combine the cash pot with portfolio value into one figure. Also
+  resolves the "savings pot ignores investments" confusion.
+- **List pagination** — the list is capped at 1000 rows and now says so; filters are
+  client-side, so paginating means moving filters server-side too. Not needed yet.
+- **Recurring transactions** and **CSV import/export** — see the roadmap in
+  `PROJECT_AUDIT.md`.
 - **Deploy to Vercel** — add env vars, set `BETTER_AUTH_URL` to the prod domain, and
   close public signup first (anyone who can reach the URL can create an account).
 

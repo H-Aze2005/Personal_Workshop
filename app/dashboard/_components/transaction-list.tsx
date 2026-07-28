@@ -5,6 +5,7 @@ import { Trash2 } from "lucide-react";
 import { deleteTransaction } from "@/app/actions/transactions";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -13,7 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, formatDate } from "@/lib/utils";
 import { CURRENCIES, type Currency } from "@/lib/currency";
 import { EditTransactionDialog } from "./edit-transaction-dialog";
 
@@ -174,7 +175,7 @@ export function TransactionList({
                     {t.description || t.categoryName || "Transaction"}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {new Date(t.date).toLocaleDateString("sv-SE")}
+                    {formatDate(t.date)}
                     {t.categoryName ? ` · ${t.categoryName}` : ""}
                   </p>
                 </div>
@@ -195,15 +196,22 @@ export function TransactionList({
                     )}
                   </span>
                   <EditTransactionDialog transaction={t} categories={categories} />
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    disabled={pending}
-                    onClick={() => startTransition(() => deleteTransaction(t.id).then(() => {}))}
-                    aria-label="Delete transaction"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+                  <ConfirmDialog
+                    trigger={
+                      <Button variant="ghost" size="icon" aria-label="Delete transaction">
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    }
+                    title="Delete this transaction?"
+                    description={`${t.description || t.categoryName || "Transaction"} · ${formatCurrency(
+                      t.amountDisplay,
+                      displayCurrency
+                    )} on ${formatDate(t.date)}. This can't be undone.`}
+                    pending={pending}
+                    onConfirm={() =>
+                      startTransition(() => deleteTransaction(t.id).then(() => {}))
+                    }
+                  />
                 </div>
               </div>
               );

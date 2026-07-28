@@ -49,16 +49,20 @@ export async function upsertBudget(formData: FormData) {
     return { error: "Invalid category." };
   }
 
-  await prisma.budget.upsert({
-    where: { userId_categoryId: { userId, categoryId: parsed.data.categoryId } },
-    update: { amount: parsed.data.amount, currency: parsed.data.currency },
-    create: {
-      userId,
-      categoryId: parsed.data.categoryId,
-      amount: parsed.data.amount,
-      currency: parsed.data.currency,
-    },
-  });
+  try {
+    await prisma.budget.upsert({
+      where: { userId_categoryId: { userId, categoryId: parsed.data.categoryId } },
+      update: { amount: parsed.data.amount, currency: parsed.data.currency },
+      create: {
+        userId,
+        categoryId: parsed.data.categoryId,
+        amount: parsed.data.amount,
+        currency: parsed.data.currency,
+      },
+    });
+  } catch {
+    return { error: "Could not save that budget." };
+  }
 
   revalidatePath("/dashboard");
   return { success: true };
@@ -73,7 +77,8 @@ export async function deleteBudget(categoryId: string) {
   }
 
   // Ownership enforced in the query — only the user's own budget can be removed.
-  await prisma.budget.deleteMany({ where: { userId, categoryId } });
+  const result = await prisma.budget.deleteMany({ where: { userId, categoryId } });
+  if (result.count === 0) return { error: "Budget not found." };
 
   revalidatePath("/dashboard");
   return { success: true };

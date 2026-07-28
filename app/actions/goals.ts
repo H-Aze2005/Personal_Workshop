@@ -43,7 +43,11 @@ export async function createGoal(formData: FormData) {
   });
   if (!parsed.success) return { error: "Invalid input." };
 
-  await prisma.goal.create({ data: { ...parsed.data, userId } });
+  try {
+    await prisma.goal.create({ data: { ...parsed.data, userId } });
+  } catch {
+    return { error: "Could not save that goal." };
+  }
   revalidatePath("/dashboard");
   return { success: true };
 }

@@ -8,6 +8,7 @@ import {
   deleteCategory,
 } from "@/app/actions/categories";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import {
   Dialog,
@@ -18,7 +19,13 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 
-type Category = { id: string; name: string; isDefault: boolean };
+type Category = {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  txCount: number; // transactions that will become Uncategorized
+  hasBudget: boolean; // its budget is cascade-deleted along with it
+};
 
 export function ManageCategoriesDialog({ categories }: { categories: Category[] }) {
   const [open, setOpen] = useState(false);
@@ -149,16 +156,30 @@ export function ManageCategoriesDialog({ categories }: { categories: Category[] 
                       >
                         <Pencil className="h-4 w-4" />
                       </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8"
-                        disabled={pending}
-                        onClick={() => remove(c.id)}
-                        aria-label={`Delete ${c.name}`}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                      <ConfirmDialog
+                        trigger={
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            aria-label={`Delete ${c.name}`}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        }
+                        title={`Delete "${c.name}"?`}
+                        description="This can't be undone."
+                        consequences={[
+                          c.txCount === 0
+                            ? "No transactions use this category."
+                            : `${c.txCount} transaction${c.txCount === 1 ? "" : "s"} will become Uncategorized (they are not deleted).`,
+                          ...(c.hasBudget
+                            ? [`Its monthly budget will be deleted too.`]
+                            : []),
+                        ]}
+                        pending={pending}
+                        onConfirm={() => remove(c.id)}
+                      />
                     </div>
                   )}
                 </>

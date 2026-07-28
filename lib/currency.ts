@@ -2,6 +2,13 @@ export const CURRENCIES = ["SEK", "EUR"] as const;
 export type Currency = (typeof CURRENCIES)[number];
 export const DEFAULT_CURRENCY: Currency = "SEK";
 
+// Currencies a holding may be *bought* in. Wider than CURRENCIES because a broker
+// can settle in a currency you don't keep a ledger in. Shared by the add-holding
+// form and its Server Action so the two can't drift — an unvalidated code here
+// reaches Intl.NumberFormat and throws RangeError at render time.
+export const BUY_CURRENCIES = ["EUR", "USD", "SEK", "GBP", "CHF"] as const;
+export type BuyCurrency = (typeof BUY_CURRENCIES)[number];
+
 // Value of 1 unit in the SEK base.
 //
 // OFFLINE FALLBACK ONLY. Live ECB rates come from lib/fx.ts and are what the app

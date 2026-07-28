@@ -5,7 +5,8 @@ import { Trash2 } from "lucide-react";
 import { deleteHolding } from "@/app/actions/holdings";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatCurrency } from "@/lib/utils";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { formatCurrency, formatDate } from "@/lib/utils";
 import { AddHoldingDialog } from "./add-holding-dialog";
 
 export type HoldingRow = {
@@ -105,7 +106,7 @@ export function InvestmentsPanel({
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {h.quantity} @ {formatCurrency(h.buyPrice, h.buyCurrency)} ·{" "}
-                    {new Date(h.buyDate).toLocaleDateString("sv-SE")}
+                    {formatDate(h.buyDate)}
                     {h.priceNative !== null && h.quoteCurrency
                       ? ` · now ${formatCurrency(h.priceNative, h.quoteCurrency)}`
                       : " · price unavailable"}
@@ -120,15 +121,20 @@ export function InvestmentsPanel({
                       {h.pl !== null ? formatCurrency(h.pl, displayCurrency) : ""} {pct(h.plPct)}
                     </span>
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    disabled={pending}
-                    onClick={() => startTransition(() => deleteHolding(h.id).then(() => {}))}
-                    aria-label={`Delete ${h.symbol}`}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+                  <ConfirmDialog
+                    trigger={
+                      <Button variant="ghost" size="icon" aria-label={`Delete ${h.symbol}`}>
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    }
+                    title={`Delete ${h.symbol}?`}
+                    description={`${h.quantity} @ ${formatCurrency(
+                      h.buyPrice,
+                      h.buyCurrency
+                    )}, bought ${formatDate(h.buyDate)}. This can't be undone.`}
+                    pending={pending}
+                    onConfirm={() => startTransition(() => deleteHolding(h.id).then(() => {}))}
+                  />
                 </div>
               </div>
             ))}

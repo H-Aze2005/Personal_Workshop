@@ -1,21 +1,24 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { headers, cookies } from "next/headers";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isCurrency, DEFAULT_CURRENCY, type Currency } from "@/lib/currency";
 import { resolvePeriod, periodWhere, bucketsFor } from "@/lib/period";
-import { getQuotes } from "@/lib/market";
 import { getRates, makeConverter } from "@/lib/fx";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Card, CardContent } from "@/components/ui/card";
 import { SummaryCards } from "./_components/summary-cards";
 import { SpendingChart } from "./_components/spending-chart";
 import { TrendChart } from "./_components/trend-chart";
 import { BudgetManager } from "./_components/budget-manager";
-import { InvestmentsPanel } from "./_components/investments-panel";
-import { GoalsPanel } from "./_components/goals-panel";
+import { InvestmentsTab } from "./_components/investments-tab";
+import { GoalsTab } from "./_components/goals-tab";
+import { PanelSkeleton } from "./_components/panel-skeleton";
 import { TransactionForm } from "./_components/transaction-form";
 import { TransactionList } from "./_components/transaction-list";
 import { CurrencyToggle } from "./_components/currency-toggle";
+import { ThemeToggle } from "./_components/theme-toggle";
 import { PeriodSelector } from "./_components/period-selector";
 import { ManageCategoriesDialog } from "./_components/manage-categories-dialog";
 import { SignOutButton } from "./_components/sign-out-button";
@@ -29,18 +32,20 @@ export default async function DashboardPage({
   if (!session) redirect("/login");
   const userId = session.user.id;
 
-  const cookieCurrency = (await cookies()).get("displayCurrency")?.value;
+  const cookieStore = await cookies();
+  const cookieCurrency = cookieStore.get("displayCurrency")?.value;
   const displayCurrency: Currency = isCurrency(cookieCurrency)
     ? cookieCurrency
     : DEFAULT_CURRENCY;
+  const theme = cookieStore.get("theme")?.value === "dark" ? "dark" : "light";
 
   const period = resolvePeriod(await searchParams);
 
   // Budgets are always evaluated against the current month, independent of the
-  // selected analysis period.
+  // selected analysis period. UTC to match how dates are stored (see lib/period.ts).
   const nowMonth = new Date();
-  const monthStart = new Date(nowMonth.getFullYear(), nowMonth.getMonth(), 1);
-  const monthEnd = new Date(nowMonth.getFullYear(), nowMonth.getMonth() + 1, 1);
+  const monthStart = new Date(Date.UTC(nowMonth.getUTCFullYear(), nowMonth.getUTCMonth(), 1));
+  const monthEnd = new Date(Date.UTC(nowMonth.getUTCFullYear(), nowMonth.getUTCMonth() + 1, 1));
 
   // The list is capped for payload size; every *aggregate* below is computed by a
   // groupBy over the whole window instead of being derived from these rows, so a
@@ -59,8 +64,7 @@ export default async function DashboardPage({
     categories,
     budgets,
     monthSpend,
-    goals,
-    allNet,
+    categoryUsage,
     periodTotals,
     categoryTotals,
     dailyTotals,
@@ -84,12 +88,12 @@ export default async function DashboardPage({
       where: { userId, type: "EXPENSE", date: { gte: monthStart, lt: monthEnd } },
       _sum: { amount: true },
     }),
-    prisma.goal.findMany({ where: { userId }, orderBy: { createdAt: "asc" } }),
-    // All-time net (income − expenses) → the savings pot.
+    // All-time usage per category, so the delete confirmation can say exactly how
+    // many transactions will be orphaned rather than warning in the abstract.
     prisma.transaction.groupBy({
-      by: ["type", "currency", "fxRateToSek"],
+      by: ["categoryId"],
       where: { userId },
-      _sum: { amount: true },
+      _count: { _all: true },
     }),
     // Summary cards.
     prisma.transaction.groupBy({
@@ -183,10 +187,19 @@ export default async function DashboardPage({
   }));
 
   const categoryOptions = categories.map((c) => ({ id: c.id, name: c.name }));
+  const usageByCategory = new Map(
+    categoryUsage.map((r) => [r.categoryId, r._count._all])
+  );
+  // categoryUsage spans all time, so its total distinguishes "new account" from
+  // "nothing in this period" without another query.
+  const hasAnyTransactions = categoryUsage.reduce((n, r) => n + r._count._all, 0) > 0;
+  const budgetedCategoryIds = new Set(budgets.map((b) => b.categoryId));
   const manageCategories = categories.map((c) => ({
     id: c.id,
     name: c.name,
     isDefault: c.isDefault,
+    txCount: usageByCategory.get(c.id) ?? 0,
+    hasBudget: budgetedCategoryIds.has(c.id),
   }));
 
   // Current-month expense per category, already in the display currency.
@@ -205,68 +218,6 @@ export default async function DashboardPage({
     limitDisplay: toDisplay(b.amount, b.currency),
   }));
 
-  // Investments: live prices (Yahoo) + live FX (Frankfurter), both cached with
-  // graceful fallback so the page renders even if a provider is down.
-  const holdings = await prisma.holding.findMany({
-    where: { userId },
-    orderBy: { buyDate: "desc" },
-  });
-  const quotes = await getQuotes(holdings.map((h) => h.symbol));
-  // Same converter as the cash side — this is what keeps a EUR worth the same
-  // amount on every tab.
-  const fx = (amount: number, from: string) => convert(amount, from);
-  const holdingRows = holdings.map((h) => {
-    const qty = Number(h.quantity);
-    const buyPrice = Number(h.buyPrice);
-    const cost = fx(qty * buyPrice, h.buyCurrency);
-    const quote = quotes.get(h.symbol);
-    const value = quote ? fx(qty * quote.price, quote.currency) : null;
-    const pl = value !== null ? value - cost : null;
-    const plPct = pl !== null && cost > 0 ? (pl / cost) * 100 : null;
-    return {
-      id: h.id,
-      symbol: h.symbol,
-      name: h.name ?? quote?.name ?? null,
-      quantity: qty,
-      buyPrice,
-      buyCurrency: h.buyCurrency,
-      buyDate: h.buyDate.toISOString(),
-      priceNative: quote?.price ?? null,
-      quoteCurrency: quote?.currency ?? null,
-      cost,
-      value,
-      pl,
-      plPct,
-    };
-  });
-  // Totals: value/PL only count holdings with a known price; `invested` includes all.
-  const pricedCost = holdingRows.reduce((s, h) => s + (h.value !== null ? h.cost : 0), 0);
-  const totalValue = holdingRows.reduce((s, h) => s + (h.value ?? 0), 0);
-  const totalPL = totalValue - pricedCost;
-  const portfolioTotals = {
-    value: totalValue,
-    cost: pricedCost,
-    pl: totalPL,
-    plPct: pricedCost > 0 ? (totalPL / pricedCost) * 100 : null,
-    invested: holdingRows.reduce((s, h) => s + h.cost, 0),
-  };
-
-  // Savings pot = all-time net, converted to the display currency.
-  const pot = allNet.reduce((sum, r) => {
-    const v = toDisplay(r._sum.amount, r.currency, r.fxRateToSek);
-    return sum + (r.type === "INCOME" ? v : -v);
-  }, 0);
-  // Goals are forward-looking, so they convert at today's rate.
-  const goalsData = goals.map((g) => ({
-    id: g.id,
-    name: g.name,
-    target: g.targetAmount !== null ? Number(g.targetAmount) : null,
-    targetDisplay: g.targetAmount !== null ? toDisplay(g.targetAmount, g.currency) : null,
-    allocated: Number(g.allocatedAmount),
-    allocatedDisplay: toDisplay(g.allocatedAmount, g.currency),
-    currency: g.currency,
-  }));
-
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-4 md:p-8">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -277,6 +228,7 @@ export default async function DashboardPage({
         <div className="flex flex-wrap items-center gap-2">
           <PeriodSelector value={period.key} from={period.from} to={period.to} />
           <CurrencyToggle value={displayCurrency} />
+          <ThemeToggle value={theme} />
           <SignOutButton />
         </div>
       </header>
@@ -291,6 +243,20 @@ export default async function DashboardPage({
         </TabsList>
 
         <TabsContent value="overview" className="space-y-6">
+          {/* A brand-new account otherwise sees only zeroed cards and empty charts,
+              with nothing indicating what to do first. */}
+          {!hasAnyTransactions && (
+            <Card>
+              <CardContent className="space-y-1 py-8 text-center">
+                <p className="font-medium">Welcome — nothing logged yet</p>
+                <p className="text-sm text-muted-foreground">
+                  Add your first income or expense below and your summary, trend and
+                  category breakdown will start filling in.
+                </p>
+              </CardContent>
+            </Card>
+          )}
+
           <SummaryCards
             income={income}
             expenses={expenses}
@@ -329,7 +295,15 @@ export default async function DashboardPage({
         </TabsContent>
 
         <TabsContent value="budgets" className="space-y-4">
-          <h2 className="text-lg font-medium">Monthly budgets · this month</h2>
+          <div>
+            <h2 className="text-lg font-medium">Monthly budgets · this month</h2>
+            {/* The page header shows the selected period; budgets deliberately
+                ignore it. Saying so avoids two unexplained time concepts on screen. */}
+            <p className="text-sm text-muted-foreground">
+              Budgets always track the current calendar month, regardless of the period
+              selected above.
+            </p>
+          </div>
           <BudgetManager
             categories={categoryOptions}
             budgets={budgetData}
@@ -338,17 +312,19 @@ export default async function DashboardPage({
           />
         </TabsContent>
 
+        {/* Investments and Goals each load behind their own boundary so the shell
+            and Overview paint without waiting on Yahoo/Frankfurter. */}
         <TabsContent value="investments">
-          <InvestmentsPanel
-            rows={holdingRows}
-            totals={portfolioTotals}
-            displayCurrency={displayCurrency}
-          />
+          <Suspense fallback={<PanelSkeleton />}>
+            <InvestmentsTab userId={userId} displayCurrency={displayCurrency} />
+          </Suspense>
         </TabsContent>
 
         <TabsContent value="goals" className="space-y-4">
           <h2 className="text-lg font-medium">Savings &amp; goals</h2>
-          <GoalsPanel goals={goalsData} potDisplay={pot} displayCurrency={displayCurrency} />
+          <Suspense fallback={<PanelSkeleton rows={2} />}>
+            <GoalsTab userId={userId} displayCurrency={displayCurrency} />
+          </Suspense>
         </TabsContent>
       </Tabs>
     </main>

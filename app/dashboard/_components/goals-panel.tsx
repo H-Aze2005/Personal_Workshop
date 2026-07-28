@@ -5,6 +5,7 @@ import { Trash2 } from "lucide-react";
 import { createGoal, updateGoal, deleteGoal } from "@/app/actions/goals";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -133,15 +134,21 @@ export function GoalsPanel({
                         {formatCurrency(allocatedDisp, displayCurrency)}
                         {targetDisp !== null ? ` / ${formatCurrency(targetDisp, displayCurrency)}` : ""}
                       </span>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        disabled={pending}
-                        onClick={() => remove(g.id)}
-                        aria-label={`Delete ${g.name}`}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                      <ConfirmDialog
+                        trigger={
+                          <Button variant="ghost" size="icon" aria-label={`Delete ${g.name}`}>
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        }
+                        title={`Delete "${g.name}"?`}
+                        description="This can't be undone."
+                        consequences={[
+                          `${formatCurrency(allocatedDisp, displayCurrency)} will return to your unallocated balance.`,
+                          "No transactions are affected — goals only earmark money.",
+                        ]}
+                        pending={pending}
+                        onConfirm={() => remove(g.id)}
+                      />
                     </div>
                   </div>
                   {pctVal !== null && (
@@ -149,12 +156,15 @@ export function GoalsPanel({
                       <div className="h-full rounded-full bg-primary" style={{ width: `${pctVal}%` }} />
                     </div>
                   )}
+                  {/* This replaces the allocated total rather than adding to it, so
+                      the label has to say so — "New amount" read as an increment. */}
                   <div className="flex items-center gap-2">
                     <Input
                       type="number"
                       step="0.01"
                       min="0"
-                      placeholder={`New amount (${cur})`}
+                      aria-label={`Total allocated to ${g.name} in ${cur}`}
+                      placeholder={`Total allocated (${cur})`}
                       value={alloc[g.id] ?? ""}
                       onChange={(e) => setAlloc((a) => ({ ...a, [g.id]: e.target.value }))}
                       className="w-44"
@@ -164,8 +174,11 @@ export function GoalsPanel({
                       disabled={pending || !alloc[g.id]}
                       onClick={() => saveAllocation(g)}
                     >
-                      Set allocation
+                      Set total
                     </Button>
+                    <span className="text-xs text-muted-foreground">
+                      replaces, doesn&apos;t add
+                    </span>
                   </div>
                 </div>
               );

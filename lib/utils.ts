@@ -11,3 +11,9 @@ export function formatCurrency(amount: number, currency = "SEK") {
     currency,
   }).format(amount);
 }
+
+// Dates are stored at UTC midnight, so they must be *displayed* in UTC too —
+// toLocaleDateString() would render the previous day for any viewer west of UTC.
+export function formatDate(iso: string) {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "UTC" }).format(new Date(iso));
+}

@@ -5,6 +5,7 @@ import { Trash2 } from "lucide-react";
 import { upsertBudget, deleteBudget } from "@/app/actions/budgets";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -95,15 +96,25 @@ export function BudgetManager({
                       <span className={`text-sm ${over ? "text-red-600" : "text-muted-foreground"}`}>
                         {formatCurrency(spent, displayCurrency)} / {formatCurrency(limit, displayCurrency)}
                       </span>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        disabled={pending}
-                        onClick={() => remove(c.id)}
-                        aria-label={`Remove budget for ${c.name}`}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                      <ConfirmDialog
+                        trigger={
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Remove budget for ${c.name}`}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        }
+                        title={`Remove the ${c.name} budget?`}
+                        description={`The ${formatCurrency(
+                          limit,
+                          displayCurrency
+                        )} limit will be removed. Your transactions are not affected.`}
+                        confirmLabel="Remove"
+                        pending={pending}
+                        onConfirm={() => remove(c.id)}
+                      />
                     </div>
                   </div>
                   <div className="h-2 w-full overflow-hidden rounded-full bg-muted">

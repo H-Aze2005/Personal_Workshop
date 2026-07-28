@@ -12,6 +12,14 @@ import { getRates, sekPerUnit } from "@/lib/fx";
 // layer, which surfaces as an unstyled crash instead of a field message.
 const MAX_AMOUNT = 9_999_999_999;
 
+// A typo'd year (3026 instead of 2026) would stretch every chart axis by a
+// millennium. Allow a year ahead for scheduled/post-dated entries, no further.
+const maxDate = () => {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() + 1);
+  return d;
+};
+
 const transactionSchema = z.object({
   amount: z.coerce
     .number()
@@ -20,7 +28,7 @@ const transactionSchema = z.object({
   type: z.enum(["INCOME", "EXPENSE"]),
   currency: z.enum(CURRENCIES).default("SEK"),
   description: z.string().max(200).optional(),
-  date: z.coerce.date(),
+  date: z.coerce.date().max(maxDate(), "Date is too far in the future"),
   categoryId: z.string().optional(),
 });
 
@@ -37,6 +45,12 @@ const orNull = (v: FormDataEntryValue | null) => {
   const s = typeof v === "string" ? v.trim() : "";
   return s === "" ? null : s;
 };
+
+// Surfaces the specific Zod message (e.g. "Amount is too large") rather than a
+// generic "Invalid input." the user can't act on.
+function firstError(error: z.ZodError) {
+  return error.issues[0]?.message ?? "Invalid input.";
+}
 
 async function requireUserId() {
   const session = await auth.api.getSession({ headers: await headers() });
@@ -71,7 +85,7 @@ export async function addTransaction(formData: FormData) {
   });
 
   if (!parsed.success) {
-    return { error: "Invalid input.", fieldErrors: parsed.error.flatten().fieldErrors };
+    return { error: firstError(parsed.error), fieldErrors: parsed.error.flatten().fieldErrors };
   }
 
   const data = parsed.data;
@@ -88,18 +102,22 @@ export async function addTransaction(formData: FormData) {
   // as the live rate moves (see lib/fx.ts).
   const fxRateToSek = sekPerUnit(await getRates(), data.currency);
 
-  await prisma.transaction.create({
-    data: {
-      amount: data.amount,
-      type: data.type,
-      currency: data.currency,
-      description: data.description,
-      date: data.date,
-      categoryId: data.categoryId,
-      fxRateToSek,
-      userId,
-    },
-  });
+  try {
+    await prisma.transaction.create({
+      data: {
+        amount: data.amount,
+        type: data.type,
+        currency: data.currency,
+        description: data.description,
+        date: data.date,
+        categoryId: data.categoryId,
+        fxRateToSek,
+        userId,
+      },
+    });
+  } catch {
+    return { error: "Could not save that transaction." };
+  }
 
   revalidatePath("/dashboard");
   return { success: true };
@@ -123,7 +141,7 @@ export async function updateTransaction(id: string, formData: FormData) {
   });
 
   if (!parsed.success) {
-    return { error: "Invalid input.", fieldErrors: parsed.error.flatten().fieldErrors };
+    return { error: firstError(parsed.error), fieldErrors: parsed.error.flatten().fieldErrors };
   }
 
   const data = parsed.data;
@@ -141,18 +159,23 @@ export async function updateTransaction(id: string, formData: FormData) {
 
   // The userId in the where clause makes it impossible to edit another
   // user's row — updateMany returns count 0 rather than touching anything.
-  const result = await prisma.transaction.updateMany({
-    where: { id, userId },
-    data: {
-      amount: data.amount,
-      type: data.type,
-      currency: data.currency,
-      description: data.description,
-      date: data.date,
-      categoryId: data.categoryId,
-      fxRateToSek,
-    },
-  });
+  let result;
+  try {
+    result = await prisma.transaction.updateMany({
+      where: { id, userId },
+      data: {
+        amount: data.amount,
+        type: data.type,
+        currency: data.currency,
+        description: data.description,
+        date: data.date,
+        categoryId: data.categoryId,
+        fxRateToSek,
+      },
+    });
+  } catch {
+    return { error: "Could not save that transaction." };
+  }
 
   if (result.count === 0) return { error: "Transaction not found." };
 
